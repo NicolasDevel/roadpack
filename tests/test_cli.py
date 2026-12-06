@@ -25,6 +25,11 @@ def test_build_writes_the_map_chunks_and_stats(built):
     assert stats["sections"]["total"] == built.stat().st_size
 
 
+def test_build_chunk_dir(town, tmp_path):
+    main(["build", str(town.osm), "--bbox", BBOX, "-o", str(tmp_path / "m.gmap"), "--chunk-dir", str(tmp_path / "sd")])
+    assert [p.name for p in (tmp_path / "sd").iterdir()] == ["0000.bin"] and not (tmp_path / "m").exists()
+
+
 def test_build_summary(town, tmp_path, capsys):
     main(["build", str(town.osm), "--bbox", BBOX, "-o", str(tmp_path / "m.gmap"), "--no-chunks",
           "--profile", "car"])
@@ -34,9 +39,12 @@ def test_build_summary(town, tmp_path, capsys):
 
 
 def test_info_json(built, capsys):
+    from roadpack.format import Gmap
     main(["info", str(built), "--json"])
     info = json.loads(capsys.readouterr().out)
     assert info["size"] == built.stat().st_size
+    g = Gmap(built)
+    assert (info["nodes"], info["edges"], info["version"]) == (g.node_count, g.edge_count, 3)
     assert sum(info["sections"].values()) == info["size"]
     assert set(info["edges_by_class"]) <= {"trunk", "primary", "secondary", "residential"}
 

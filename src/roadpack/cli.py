@@ -1,4 +1,4 @@
-"""Command line: roadpack list | download | build | inspect (info) | stats | route."""
+"""Command line: roadpack list | download | build | inspect (info) | verify | benchmark (stats) | route."""
 import argparse
 import json
 import sys
@@ -32,9 +32,9 @@ def _bbox(text):
     return values
 
 
-def _print_sections(sections, total):
+def _print_sections(sections, total, log=print):
     for name, size in sections.items():
-        print(f"    {name:<12} {_mb(size):>10}  {size / total:6.1%}")
+        log(f"    {name:<12} {_mb(size):>10}  {size / total:6.1%}")
 
 
 COORDINATE_OPTIONS = ("--bbox", "--from", "--to")
@@ -94,32 +94,37 @@ def _extract(source, data_dir, log=print):
 
 
 def cmd_build(args):
+    pbf, name = _extract(args.source, args.data_dir)
+    output = args.output or Path("out") / f"{name}.gmap"
+    chunk_dir = None if args.no_chunks else (args.chunk_dir or output.with_suffix(""))
+    stats = _build(pbf, output, args, chunk_dir)
+    if args.stats_json:
+        args.stats_json.write_text(json.dumps(stats, indent=2) + "\n")
+
+
+def _build(pbf, output, args, chunk_dir=None, log=print):
+    """Build output from pbf with the --bbox, --profile and --no-restrictions of args, and print a summary."""
     from .osm import PROFILES
     from .pipeline import build
 
-    pbf, name = _extract(args.source, args.data_dir)
-    output = args.output or Path("out") / f"{name}.gmap"
     output.parent.mkdir(parents=True, exist_ok=True)
-    bbox = args.bbox or WHOLE_WORLD
-    chunk_dir = None if args.no_chunks else (args.chunk_dir or output.with_suffix(""))
-    stats = build(pbf, bbox, PROFILES[args.profile], output, chunk_dir, restrictions=not args.no_restrictions)
-
+    stats = build(pbf, args.bbox or WHOLE_WORLD, PROFILES[args.profile], output, chunk_dir,
+                  restrictions=not args.no_restrictions, log=log)
     s = stats["sections"]
-    print(f"\nWrote {output} ({_mb(s['total'])}) in {stats['total_seconds']:.0f} s")
-    print(f"  OSM:   {stats['osm_ways']:,} drivable ways, {stats['osm_nodes']:,} nodes")
-    print(f"  graph: {stats['nodes']:,} nodes ({stats['nodes'] / stats['osm_nodes']:.0%} of the OSM nodes), "
-          f"{stats['edges']:,} directed edges")
-    print(f"  shape: {stats['shape_points_kept']:,} of {stats['shape_points']:,} points between nodes kept")
+    log(f"\nWrote {output} ({_mb(s['total'])}) in {stats['total_seconds']:.0f} s")
+    log(f"  OSM:   {stats['osm_ways']:,} drivable ways, {stats['osm_nodes']:,} nodes")
+    log(f"  graph: {stats['nodes']:,} nodes ({stats['nodes'] / stats['osm_nodes']:.0%} of the OSM nodes), "
+        f"{stats['edges']:,} directed edges")
+    log(f"  shape: {stats['shape_points_kept']:,} of {stats['shape_points']:,} points between nodes kept")
     if stats.get("restrictions"):
-        print(f"  turn restrictions: {stats['restrictions_applied']:,} of {stats['restrictions']:,} applied, "
-              f"{stats['node_copies']:,} junction copies")
-    print("  sections:")
+        log(f"  turn restrictions: {stats['restrictions_applied']:,} of {stats['restrictions']:,} applied, "
+            f"{stats['node_copies']:,} junction copies")
+    log("  sections:")
     _print_sections({k: s[k] for k in ("nodes", "edges", "grid", "geometry", "names", "ch_forward", "ch_backward",
-                                       "copies")}, s["total"])
+                                       "copies")}, s["total"], log)
     if chunk_dir is not None:
-        print(f"  SD card: {chunk_dir}/ ({stats['chunks']} chunks) -> copy it to /maps/{chunk_dir.name}/")
-    if args.stats_json:
-        args.stats_json.write_text(json.dumps(stats, indent=2) + "\n")
+        log(f"  SD card: {chunk_dir}/ ({stats['chunks']} chunks) -> copy it to /maps/{chunk_dir.name}/")
+    return stats
 
 
 def _is_gmap(path):
@@ -208,16 +213,45 @@ def _inspect_gmap(path, as_json):
         print(f"    {ROAD_CLASSES[c]:<12} {n:>10,}  {n / g.edge_count:6.1%}")
 
 
-def cmd_stats(args):
+def cmd_verify(args):
+    from .verify import verify
+
+    print(f"{args.gmap}:")
+    if not verify(args.gmap, args.routes, args.seed):
+        sys.exit(1)
+    print("All checks passed.")
+
+
+def cmd_benchmark(args):
+    """Measure a .gmap; for an extract or a region, build its map first unless an up-to-date one is there."""
     from .format import Gmap
     from .stats import sample_routes
 
-    g = Gmap(args.gmap)
+    source, built = Path(args.source), None
+    log = (lambda m: print(m, file=sys.stderr)) if args.json else print
+    if source.exists() and _is_gmap(source):
+        gmap = source
+    elif source.suffix == ".gmap":
+        raise OSError(f"{source}: no such file")
+    else:
+        pbf, name = _extract(args.source, args.data_dir, log)
+        gmap = args.output or Path("out") / f"{name}.gmap"
+        custom = args.bbox or args.profile != "motorcycle" or args.no_restrictions
+        if gmap.exists() and gmap.stat().st_mtime >= pbf.stat().st_mtime and not custom and not args.rebuild:
+            log(f"Using {gmap} (newer than {pbf}; --rebuild to build it again)")
+        else:
+            built = _build(pbf, gmap, args, log=log)
+    g = Gmap(gmap)
     r = sample_routes(g, args.routes, args.seed, args.check)
     if args.json:
-        print(json.dumps(r, indent=2))
+        print(json.dumps({"map": str(gmap), "size": len(g.data), "nodes": g.node_count, "edges": g.edge_count,
+                          **r, **({"build": built} if built else {})}, indent=2))
+        if r["astar_mismatches"]:
+            sys.exit(1)
         return
-    print(f"{args.gmap}: {g.node_count:,} nodes, {_mb(len(g.data))}")
+    if built:
+        print()
+    print(f"{gmap}: {g.node_count:,} nodes, {_mb(len(g.data))}")
     print(f"  {r['routes']} random routes ({r['unreachable']} pairs without a route)")
     rows = [("route length (km)", "route_km", "{:,.1f}"), ("nodes settled", "settled_nodes", "{:,}"),
             ("KB read by the query", "query_kb_read", "{:,.0f}"), ("KB read incl. geometry", "route_kb_read", "{:,.0f}"),
@@ -329,15 +363,35 @@ def main(argv=None):
     i.add_argument("--json", action="store_true", help="machine-readable output")
     i.set_defaults(func=cmd_inspect)
 
-    st = sub.add_parser("stats", help="cost of random routes: nodes settled and KB read",
+    v = sub.add_parser("verify", help="check a .gmap: format, then hierarchy = A* (exit status 1 if not)",
+                       description="Check every section of a .gmap against the format (bounds, offsets, edges, "
+                                   "grid, geometry, names, hierarchy arcs and shortcuts, junction copies), then "
+                                   "route between random pairs with the hierarchy and with A* on the full graph: "
+                                   "the costs must be equal. Exit status 1 if anything fails, for CI or after "
+                                   "copying a map to an SD card.")
+    v.add_argument("gmap", type=Path, help=".gmap file or directory of SD card chunks")
+    v.add_argument("--routes", type=int, default=100, help="random node pairs routed both ways (default: 100; 0: only the format, "
+                                                       "fast even for a country)")
+    v.add_argument("--seed", type=int, default=1)
+    v.set_defaults(func=cmd_verify)
+
+    st = sub.add_parser("benchmark", aliases=["stats"], help="cost of random routes: nodes settled and KB read",
                         description="Route between random pairs of nodes like a device would and report how many "
-                                    "nodes the contraction hierarchy settles and how much of the file it reads.")
-    st.add_argument("gmap", type=Path, help=".gmap file or directory of SD card chunks")
+                                    "nodes the contraction hierarchy settles and how much of the file it reads. "
+                                    "Given an extract or a Geofabrik region, build its map first (into "
+                                    "out/<name>.gmap) unless an up-to-date one is there.")
+    st.add_argument("source", help=".gmap, directory of chunks, .osm.pbf or Geofabrik region")
     st.add_argument("--routes", type=int, default=100, help="random node pairs (default: 100)")
     st.add_argument("--seed", type=int, default=1)
     st.add_argument("--check", type=int, default=0, metavar="N", help="also run A* on the first N routes")
     st.add_argument("--json", action="store_true", help="machine-readable output")
-    st.set_defaults(func=cmd_stats)
+    st.add_argument("-o", "--output", type=Path, help="extract only: the map to build or reuse")
+    st.add_argument("--rebuild", action="store_true", help="extract only: build even if the map is up to date")
+    st.add_argument("--bbox", type=_bbox, metavar="MINLAT,MINLON,MAXLAT,MAXLON", help="extract only: as in build")
+    st.add_argument("--profile", choices=sorted(PROFILES), default="motorcycle", help="extract only: as in build")
+    st.add_argument("--no-restrictions", action="store_true", help="extract only: as in build")
+    st.add_argument("--data-dir", type=Path, default=Path("data"), help="as in build (default: data)")
+    st.set_defaults(func=cmd_benchmark)
 
     r = sub.add_parser("route", help="route between two points and print the maneuvers",
                        description="Route with the contraction hierarchy, like a device would.")

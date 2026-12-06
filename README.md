@@ -49,7 +49,8 @@ roadpack build any.osm.pbf  # or any other extract (e.g. from https://extract.bb
 
 roadpack inspect out/bogota.gmap
 roadpack route out/bogota.gmap --from 4.5981,-74.0760 --to 4.6766,-74.0482 --check --images out/preview
-roadpack stats out/bogota.gmap --routes 200
+roadpack verify out/bogota          # every section against the format, then hierarchy = A*; exit status 1 if not
+roadpack benchmark colombia --routes 200   # builds out/colombia.gmap if missing, then measures random routes
 ```
 
 ```
@@ -74,8 +75,14 @@ Route: 13.9 km, ~19 min, 155 edges, 11 maneuvers
   built 256 MB). On a `.gmap` it lists what is inside.
 - `route` routes like a device would and prints the maneuvers; `--check` compares with A* on the full graph,
   `--images` renders the route and each maneuver screen.
-- `stats` routes between random pairs of nodes and reports the nodes settled and the KB of the file each route
-  reads, which is what the SD card has to deliver.
+- `verify` checks a map file by file or chunk by chunk: offsets, nodes, edges, grid, geometry, names, every
+  hierarchy arc against its edge or its two halves, and the junction copies; then the hierarchy against A* on random
+  routes. Run it on the copy on the SD card: a block of the file replaced by bytes from another part of it, which is
+  what a fake SD card did to a map, was caught every time in 300 tries on Bogotá and 40 on Colombia. `--routes 0` checks only the
+  format: 0.4 s for all of Colombia.
+- `benchmark` (or `stats`) routes between random pairs of nodes and reports the nodes settled and the KB of the
+  file each route reads, which is what the SD card has to deliver. Given a region or an extract, it builds the map
+  first unless an up-to-date one is in `out/`.
 
 The first build fetches [RoutingKit](https://github.com/RoutingKit/RoutingKit) and compiles a small helper into
 `~/.cache/roadpack`: it needs `git` and a C++17 compiler.
@@ -140,7 +147,7 @@ shapes and maneuvers of the first 15 km.
 What made the difference:
 
 - **The time is spent waiting for the card.** Each random 4 KiB read costs about 2.8 ms and the computation is
-  negligible, so the number to watch is reads per route (what `roadpack stats` reports). Larger pages were slower:
+  negligible, so the number to watch is reads per route (what `roadpack benchmark` reports). Larger pages were slower:
   the cost grows with the bytes read.
 - **Build the shapes as you go.** Reading the shapes and checking every intersection of a 963 km route costs more
   than finding it (1,352 reads), so the navigator only builds 15 km ahead of the rider. Bogotá–Cartagena went from
