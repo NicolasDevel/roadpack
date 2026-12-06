@@ -503,6 +503,25 @@ def test_benchmark_builds_a_region_once(town_pbf, tmp_path, monkeypatch, capsys)
     main(["benchmark", "colombia", "--routes", "5", "--rebuild"])
     main(["benchmark", "colombia", "--routes", "5", "--profile", "car"])  # another profile: never the old map
     assert len(builds) == 2 and builds[1][2].name == "car"
+    main(["benchmark", "colombia", "--routes", "5", "--no-restrictions"])  # nor other restrictions
+    main(["benchmark", "colombia", "--routes", "5", "--bbox", "4.59,-74.11,4.61,-74.09"])  # nor another area
+    assert len(builds) == 4 and builds[3][1] == (4.59, -74.11, 4.61, -74.09)
+
+
+def test_benchmark_json_and_exit_status(town_pbf, tmp_path, monkeypatch, capsys):
+    import roadpack.stats
+    from roadpack.format import Gmap
+    monkeypatch.chdir(tmp_path)
+    main(["benchmark", "colombia", "--routes", "5", "--json"])
+    r = json.loads(capsys.readouterr().out)
+    g = Gmap(tmp_path / "out" / "colombia.gmap")
+    assert (r["size"], r["nodes"], r["edges"]) == (len(g.data), g.node_count, g.edge_count)
+    real = roadpack.stats.sample_routes
+    monkeypatch.setattr(roadpack.stats, "sample_routes", lambda *a, **k: {**real(*a, **k), "astar_mismatches": 1})
+    for json_flag in (["--json"], []):  # a hierarchy that disagrees with A* fails in both outputs
+        with pytest.raises(SystemExit) as exc:
+            main(["benchmark", "out/colombia.gmap", "--routes", "5", "--check", "3", *json_flag])
+        assert exc.value.code == 1
 
 
 def test_benchmark_rebuilds_a_map_older_than_its_extract(town_pbf, tmp_path, monkeypatch, capsys):

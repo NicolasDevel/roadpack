@@ -63,10 +63,11 @@ def _nodes_and_edges(data, n, e, h, offs):
 
     geom_size = offs["names"] - offs["geometry"]
     g = np.unique(edges["geom"][edges["geom"] != NONE]).astype(np.int64)
-    _expect(bool(np.all((g % 4 == 0) & (g + 4 <= geom_size))), "an edge's geometry is outside the geometry section")
+    _expect(bool(np.all(g % 4 == 0)), "an edge's geometry is not aligned to 4 bytes")
     section = np.frombuffer(data, np.uint8, geom_size, offs["geometry"])
-    counts = section[g].astype(np.int64) | section[g + 1].astype(np.int64) << 8  # u16 count of each record
-    _expect(bool(np.all(g + 4 + counts * 8 <= geom_size)), "a geometry record runs past its section")
+    count_at = np.minimum(g, max(geom_size - 2, 0))  # a record past the section fails just below
+    counts = section[count_at].astype(np.int64) | section[count_at + 1].astype(np.int64) << 8  # u16 count
+    _expect(bool(np.all(g + 4 + counts * 8 <= geom_size)), "an edge's geometry runs past the geometry section")
     starts = (g // 4 + 1).astype(np.int64)  # first lat of each record, in 32-bit words
     words = np.frombuffer(data, "<i4", geom_size // 4, offs["geometry"])
     idx = np.repeat(starts, counts) + 2 * (np.arange(counts.sum()) - np.repeat(np.cumsum(counts) - counts, counts))
@@ -91,14 +92,14 @@ def _nodes_and_edges(data, n, e, h, offs):
 def _grid(data, h, offs, e):
     cols, rows = h[10], h[11]
     off, size = offs["grid"], offs["geometry"] - offs["grid"]
-    _expect(size >= 4, "grid section too short")
     k = int(np.frombuffer(data, "<u4", 1, off)[0])
     _expect(4 + (2 * k + 1) * 4 <= size, "grid section too short for its cells")
     ids = np.frombuffer(data, "<u4", k, off + 4).astype(np.int64)
     start = np.frombuffer(data, "<u4", k + 1, off + 4 + k * 4).astype(np.int64)
     _expect(bool(np.all(np.diff(ids) > 0)), "grid cells are not sorted")
     _expect(k == 0 or ids[-1] < cols * rows, "a grid cell is outside the grid")
-    _expect(start[0] == 0 and bool(np.all(np.diff(start) >= 0)), "grid cell starts decrease")
+    _expect(start[0] == 0 and bool(np.all(np.diff(start) > 0)), "grid cell starts do not increase (only cells with "
+                                                                 "roads are stored)")
     _expect(4 + (2 * k + 1) * 4 + start[-1] * 4 == size, "grid section size does not match its cells")
     items = np.frombuffer(data, "<u4", int(start[-1]), off + 4 + (2 * k + 1) * 4)
     _expect(bool(np.all(items < e)), "a grid cell lists an edge that does not exist")
