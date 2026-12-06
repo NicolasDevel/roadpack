@@ -9,8 +9,8 @@
 
 roadpack compila un extracto de OpenStreetMap en un `.gmap`: un grafo vial binario y compacto con una
 **jerarquía de contracción** precalculada, organizado para que un dispositivo con unos pocos MB de RAM rutee
-leyendo directo de una microSD, sin cargar nunca el mapa. Toda Colombia ocupa 256 MB, con las restricciones de
-giro, y un ESP32-S3 encuentra la ruta de 963 km de Bogotá a Cartagena en menos de 3 segundos, con la caché vacía ([en el dispositivo](#en-el-dispositivo)).
+leyendo directo de una microSD, sin cargar nunca el mapa. Toda Colombia ocupa 256 MB (datos de OSM del 27-10-2026), con
+las restricciones de giro, y un ESP32-S3 encuentra la ruta de 963 km de Bogotá a Cartagena en menos de 3 segundos, con la caché vacía ([en el dispositivo](#en-el-dispositivo)).
 
 [Read in English](README.md)
 
@@ -97,7 +97,8 @@ la implementación de referencia.
 ## Resultados
 
 De los [benchmarks](benchmarks/README.md) (en inglés): perfil de moto, 200 rutas al azar por región, en un
-portátil de 16 GB.
+portátil de 16 GB. Extractos de OSM del 09-05-2026 al 20-10-2026; el de Colombia es del 09-05-2026, anterior al
+usado [en el dispositivo](#en-el-dispositivo): por eso 263 MB y no 256.
 
 | Región | Nodos del grafo | `.gmap` | Construcción | Ruta mediana | Nodos asentados (mediana) | A* asienta | KB leídos por consulta |
 |---|---:|---:|---:|---:|---:|---:|---:|
