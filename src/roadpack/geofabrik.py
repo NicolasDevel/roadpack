@@ -148,10 +148,7 @@ def resolve(url) -> Extract:
                 size = int(total) if total.isdigit() else int(r.headers.get("Content-Length", 0))
                 name = Path(urllib.parse.urlparse(url).path).name
                 modified = r.headers.get("Last-Modified")
-                if m := DATED_NAME.search(name):
-                    date = f"20{m[1]}-{m[2]}-{m[3]}"
-                else:
-                    date = parsedate_to_datetime(modified).date().isoformat() if modified else ""
+                date = data_date(name) or (parsedate_to_datetime(modified).date().isoformat() if modified else "")
                 return Extract(url, name, size, date)
         except urllib.error.HTTPError as e:
             if e.code not in (301, 302, 303, 307, 308) or "Location" not in e.headers:
@@ -197,6 +194,28 @@ class _Progress:
             print(file=sys.stderr)
 
 
+def local_name(region, filename):
+    """Name of a downloaded extract: the region id with "-" for "/" plus the date of the data, so that
+    us/georgia (us-georgia-261205.osm.pbf) and the country georgia (georgia-261205.osm.pbf) do not collide."""
+    m = DATED_NAME.search(filename)
+    return region.id.replace("/", "-") + m[0] if m else filename
+
+
+def latest_local(region_id, data_dir):
+    """The newest complete extract of a region already in data_dir (a download only gets its final name once its
+    MD5 matches), or None."""
+    prefix = region_id.lower().replace("/", "-")
+    found = [p for p in Path(data_dir).glob(f"{glob.escape(prefix)}-*.osm.pbf")
+             if (m := DATED_NAME.search(p.name)) and p.name[:m.start()] == prefix]
+    return max(found, key=lambda p: p.name) if found else None
+
+
+def data_date(path):
+    """2026-12-05 for colombia-261205.osm.pbf, or "" if the name has no date."""
+    m = DATED_NAME.search(Path(path).name)
+    return f"20{m[1]}-{m[2]}-{m[3]}" if m else ""
+
+
 def _remove_old_parts(dest_dir, filename, log):
     """Unfinished downloads of an older extract of the same region (colombia-261027.osm.pbf.part when the current
     one is colombia-261205.osm.pbf) can never be resumed: delete them."""
@@ -218,8 +237,8 @@ def download(region: Region, dest_dir, log=print) -> Path:
     matches its .md5, nothing is downloaded."""
     dest_dir = Path(dest_dir)
     extract = resolve(region.pbf)
-    path = dest_dir / extract.filename
-    _remove_old_parts(dest_dir, extract.filename, log)
+    path = dest_dir / local_name(region, extract.filename)
+    _remove_old_parts(dest_dir, path.name, log)
     md5_path = path.with_name(path.name + ".md5")
     expected = _expected_md5(extract.url)
     date = f", data of {extract.date}" if extract.date else ""

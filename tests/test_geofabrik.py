@@ -31,7 +31,7 @@ def _index(base):
         region("colombia", "Colombia", "south-america", LATEST),
         region("georgia", "Georgia", "europe", "/europe/georgia-latest.osm.pbf"),
         region("us/georgia", "Georgia", "us", "/north-america/us/georgia-latest.osm.pbf"),
-        region("us/california", "California", "us", "/north-america/us/california-latest.osm.pbf"),
+        region("us/california", "California State", "us", "/north-america/us/california-latest.osm.pbf"),
         region("a/springfield", "Springfield", "a", "/a/springfield-latest.osm.pbf"),
         region("b/springfield", "Springfield", "b", "/b/springfield-latest.osm.pbf"),
         {"properties": {"id": "no-pbf", "name": "No extract", "urls": {}}},
@@ -56,6 +56,8 @@ class Geofabrik(BaseHTTPRequestHandler):
         s.requests.append((self.path, self.headers.get("Range")))
         if self.path == "/index.json":
             return self._send(200, json.dumps(_index(s.base)).encode())
+        if self.path == "/broken.json":  # e.g. an error page served with 200
+            return self._send(200, b"<html>maintenance</html>")
         if self.path == LATEST:
             self.send_response(307)
             self.send_header("Location", s.base + DATED)
@@ -152,7 +154,7 @@ def test_find(index, capsys):
     assert geofabrik.find(index, "colombia").id == "colombia"
     assert geofabrik.find(index, "COLOMBIA").id == "colombia"
     assert geofabrik.find(index, "South America").id == "south-america"  # by name
-    assert geofabrik.find(index, "california").id == "us/california"  # by the end of the id
+    assert geofabrik.find(index, "california").id == "us/california"  # by the end of the id (its name differs)
     assert geofabrik.find(index, "us/georgia").name == "Georgia"
     assert capsys.readouterr().err == ""
     assert geofabrik.find(index, "georgia").id == "georgia"  # an exact id wins, with a note
@@ -341,3 +343,94 @@ def test_part_larger_than_the_extract_starts_over(server, index, tmp_path):
     (tmp_path / "colombia-261205.osm.pbf.part").write_bytes(b"x" * (len(EXTRACT) + 10))
     path = geofabrik.download(index[1], tmp_path, log=lambda _: None)
     assert path.read_bytes() == EXTRACT and _downloads(server) == [None]
+
+
+@pytest.fixture
+def town_pbf(town, tmp_path):
+    """The test town as a Geofabrik-style extract."""
+    import osmium
+    data = tmp_path / "data"
+    data.mkdir()
+    out = data / "colombia-261205.osm.pbf"
+    with osmium.SimpleWriter(str(out)) as w:
+        for o in osmium.FileProcessor(str(town.osm)):
+            w.add(o)
+    return out
+
+
+def test_local_names_do_not_collide(index, tmp_path):
+    georgia, us_georgia = index[2], index[3]
+    assert geofabrik.local_name(georgia, "georgia-261205.osm.pbf") == "georgia-261205.osm.pbf"
+    assert geofabrik.local_name(us_georgia, "georgia-261205.osm.pbf") == "us-georgia-261205.osm.pbf"
+    for name in ("georgia-261001.osm.pbf", "georgia-261205.osm.pbf", "us-georgia-261210.osm.pbf",
+                 "georgia-261206.osm.pbf.part", "georgia-extra-261211.osm.pbf"):
+        (tmp_path / name).write_bytes(b"")
+    assert geofabrik.latest_local("georgia", tmp_path).name == "georgia-261205.osm.pbf"  # newest complete one
+    glob = type(tmp_path).glob
+    for order in (sorted, lambda files: sorted(files, reverse=True)):  # whatever order the file system lists them in
+        with pytest.MonkeyPatch.context() as m:
+            m.setattr(type(tmp_path), "glob", lambda self, pattern, order=order: order(glob(self, pattern)))
+            assert geofabrik.latest_local("georgia", tmp_path).name == "georgia-261205.osm.pbf"
+    assert geofabrik.latest_local("us/georgia", tmp_path).name == "us-georgia-261210.osm.pbf"
+    assert geofabrik.latest_local("colombia", tmp_path) is None
+
+
+def test_build_a_region_already_downloaded_needs_no_network(town_pbf, tmp_path, monkeypatch, capsys):
+    def offline(*args, **kwargs):
+        raise AssertionError("no network expected")
+    monkeypatch.setattr(geofabrik, "load_index", offline)
+    monkeypatch.chdir(tmp_path)
+    main(["build", "colombia", "--no-chunks"])
+    out = capsys.readouterr().out
+    assert "Using data/colombia-261205.osm.pbf (data of 2026-12-05;" in out
+    assert "Wrote out/colombia.gmap" in out and (tmp_path / "out" / "colombia.gmap").exists()
+
+
+def test_build_a_region_by_name_and_with_a_bbox(index, town_pbf, tmp_path, monkeypatch, capsys):
+    from conftest import TOWN_BBOX
+    us = town_pbf.with_name("us-california-261205.osm.pbf")
+    town_pbf.rename(us)
+    bbox = ",".join(map(str, TOWN_BBOX))
+    main(["build", "california", "--data-dir", str(us.parent), "--bbox", bbox, "-o", str(tmp_path / "x.gmap")])
+    assert f"Using {us}" in capsys.readouterr().out and (tmp_path / "x" / "0000.bin").exists()
+
+
+def test_build_downloads_a_missing_region(index, town_pbf, tmp_path, monkeypatch):
+    got = []
+
+    def fake_download(region, dest_dir, log=print):
+        got.append((region.id, dest_dir))
+        return town_pbf
+    monkeypatch.setattr(geofabrik, "download", fake_download)
+    main(["build", "South America", "--data-dir", str(tmp_path / "elsewhere"), "-o", str(tmp_path / "sa.gmap"),
+          "--no-chunks"])
+    assert got == [("south-america", tmp_path / "elsewhere")] and (tmp_path / "sa.gmap").exists()
+
+
+def test_build_from_a_file_names_the_map_after_it(town_pbf, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    main(["build", str(town_pbf), "--no-chunks"])
+    assert (tmp_path / "out" / "colombia.gmap").exists()  # the date is not part of the map name
+    with pytest.raises(SystemExit, match="nothing.osm.pbf: no such file"):
+        main(["build", "nothing.osm.pbf"])
+
+
+def test_broken_index_is_never_cached(server, index, tmp_path, monkeypatch, capsys):
+    cache = tmp_path / "cache" / "index.json"
+    good = cache.read_bytes()
+    old = time.time() - 2 * geofabrik.INDEX_MAX_AGE
+    os.utime(cache, (old, old))
+    monkeypatch.setattr(geofabrik, "INDEX_URL", server.base + "/broken.json")
+    assert len(geofabrik.load_index()) == 7  # the old copy, with a warning
+    assert "cannot refresh the Geofabrik index" in capsys.readouterr().err
+    assert cache.read_bytes() == good
+    cache.unlink()
+    with pytest.raises(OSError, match="cannot fetch the Geofabrik index"):
+        geofabrik.load_index()
+    assert not cache.exists()
+
+
+def test_search_by_name_and_ignoring_case(index):
+    assert [r.id for r in geofabrik.search(index, "south am")] == ["south-america"]  # only in the name
+    assert [r.id for r in geofabrik.search(index, "State")] == ["us/california"]
+    assert [r.id for r in geofabrik.search(index, "COLOM")] == ["colombia"]

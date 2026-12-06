@@ -41,12 +41,10 @@ display, reading the map from a microSD card.
 ```bash
 pip install roadpack
 
-roadpack list colom                  # Geofabrik regions whose id or name contains "colom"
-roadpack download colombia           # -> data/colombia-261205.osm.pbf (the date of the data), MD5 checked
-
-# This extract, or any other (e.g. from https://extract.bbbike.org)
-roadpack build data/colombia-261205.osm.pbf -o out/colombia.gmap                 # the whole extract
-roadpack build data/colombia-261205.osm.pbf --region bogota -o out/bogota.gmap   # or --bbox minlat,minlon,maxlat,maxlon
+roadpack list colom        # Geofabrik regions whose id or name contains "colom"
+roadpack build colombia     # downloads data/colombia-261205.osm.pbf if needed -> out/colombia.gmap
+roadpack build colombia --bbox 4.45,-74.25,4.84,-73.98 -o out/bogota.gmap    # only the roads of Bogotá
+roadpack build any.osm.pbf  # or any other extract (e.g. from https://extract.bbbike.org) -> out/any.gmap
 
 roadpack info  out/bogota.gmap
 roadpack route out/bogota.gmap --from 4.5981,-74.0760 --to 4.6766,-74.0482 --check --images out/preview
@@ -64,7 +62,9 @@ Route: 13.9 km, ~19 min, 155 edges, 11 maneuvers
    ...
 ```
 
-- `download` continues an interrupted download and does not download an extract again if it has not changed.
+- `build <region>` uses the newest extract of that region in `data/` (no network needed) and downloads one only if
+  there is none; `roadpack download <region>` gets a newer one. A download continues where it was interrupted and
+  is checked against Geofabrik's MD5.
   [Geofabrik](https://download.geofabrik.de/) is a free service: please download only what you need.
 - `build` writes the `.gmap` and the same file split into chunks for the SD card (`out/bogota/0000.bin`, …).
   `--profile car` applies car access and one-way rules instead of motorcycle ones.

@@ -22,11 +22,14 @@ def _point(text):
 
 
 def _bbox(text):
-    from .regions import parse_bbox
+    """"min_lat,min_lon,max_lat,max_lon" -> tuple of floats."""
     try:
-        return parse_bbox(text)
-    except ValueError as e:
-        raise argparse.ArgumentTypeError(str(e)) from None
+        values = tuple(float(v) for v in text.split(","))
+    except ValueError:
+        values = ()
+    if len(values) != 4 or values[0] >= values[2] or values[1] >= values[3]:
+        raise argparse.ArgumentTypeError("expected min_lat,min_lon,max_lat,max_lon")
+    return values
 
 
 def _print_sections(sections, total):
@@ -66,18 +69,43 @@ def cmd_download(args):
     download(find(load_index(), args.region), args.dir)
 
 
+def _extract(source, data_dir):
+    """(.osm.pbf path, default map name) for a file, or for a Geofabrik region: the newest extract of it already in
+    data_dir (no network needed), else downloaded."""
+    from . import geofabrik
+
+    path = Path(source)
+    if path.exists():
+        name = geofabrik.DATED_NAME.sub("", path.name)
+        return path, name.removesuffix(".pbf").removesuffix(".osm") or path.stem
+    if source.endswith((".pbf", ".osm", ".bz2")):
+        raise OSError(f"{source}: no such file")
+    local = geofabrik.latest_local(source, data_dir)
+    region = None
+    if local is None:
+        region = geofabrik.find(geofabrik.load_index(), source)
+        local = geofabrik.latest_local(region.id, data_dir)
+    if local is None:
+        local = geofabrik.download(region, data_dir)
+    else:
+        print(f"Using {local} (data of {geofabrik.data_date(local)}; `roadpack download {region.id if region else source}` "
+              "gets a newer one if Geofabrik has it)")
+    return local, geofabrik.DATED_NAME.sub("", local.name)
+
+
 def cmd_build(args):
     from .osm import PROFILES
     from .pipeline import build
-    from .regions import REGIONS
 
-    bbox = args.bbox or (REGIONS[args.region] if args.region else WHOLE_WORLD)
-    chunk_dir = None if args.no_chunks else (args.chunk_dir or args.output.with_suffix(""))
-    stats = build(args.pbf, bbox, PROFILES[args.profile], args.output, chunk_dir,
-                  restrictions=not args.no_restrictions)
+    pbf, name = _extract(args.source, args.data_dir)
+    output = args.output or Path("out") / f"{name}.gmap"
+    output.parent.mkdir(parents=True, exist_ok=True)
+    bbox = args.bbox or WHOLE_WORLD
+    chunk_dir = None if args.no_chunks else (args.chunk_dir or output.with_suffix(""))
+    stats = build(pbf, bbox, PROFILES[args.profile], output, chunk_dir, restrictions=not args.no_restrictions)
 
     s = stats["sections"]
-    print(f"\nWrote {args.output} ({_mb(s['total'])}) in {stats['total_seconds']:.0f} s")
+    print(f"\nWrote {output} ({_mb(s['total'])}) in {stats['total_seconds']:.0f} s")
     print(f"  OSM:   {stats['osm_ways']:,} drivable ways, {stats['osm_nodes']:,} nodes")
     print(f"  graph: {stats['nodes']:,} nodes ({stats['nodes'] / stats['osm_nodes']:.0%} of the OSM nodes), "
           f"{stats['edges']:,} directed edges")
@@ -198,7 +226,6 @@ def cmd_route(args):
 
 def main(argv=None):
     from .osm import PROFILES
-    from .regions import REGIONS
 
     parser = argparse.ArgumentParser(
         prog="roadpack",
@@ -220,13 +247,14 @@ def main(argv=None):
     d.set_defaults(func=cmd_download)
 
     b = sub.add_parser("build", help="OSM extract -> .gmap (and SD card chunks)",
-                       description="Build a .gmap from an OpenStreetMap extract (.osm.pbf), e.g. from Geofabrik.")
-    b.add_argument("pbf", type=Path, help="OpenStreetMap extract (.osm.pbf)")
-    b.add_argument("-o", "--output", required=True, type=Path, help="output .gmap file")
-    area = b.add_mutually_exclusive_group()
-    area.add_argument("--bbox", type=_bbox, metavar="MINLAT,MINLON,MAXLAT,MAXLON",
-                      help="keep the roads that touch this rectangle (default: the whole extract)")
-    area.add_argument("--region", choices=sorted(REGIONS), help="predefined bounding box")
+                       description="Build a .gmap from an OpenStreetMap extract: a file, or a Geofabrik region "
+                                   "(the newest extract of it in --data-dir, downloaded if there is none).")
+    b.add_argument("source", help="extract (.osm.pbf) or Geofabrik region, e.g. colombia or us/california")
+    b.add_argument("-o", "--output", type=Path, help="output .gmap file (default: out/<region or file name>.gmap)")
+    b.add_argument("--bbox", type=_bbox, metavar="MINLAT,MINLON,MAXLAT,MAXLON",
+                   help="keep the roads that touch this rectangle (default: the whole extract)")
+    b.add_argument("--data-dir", type=Path, default=Path("data"),
+                   help="where Geofabrik extracts are looked for and downloaded (default: data)")
     b.add_argument("--profile", choices=sorted(PROFILES), default="motorcycle",
                    help="vehicle whose access and oneway rules apply (default: motorcycle)")
     b.add_argument("--chunk-dir", type=Path, help="where to write the SD card chunks (default: output without .gmap)")

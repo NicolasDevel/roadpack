@@ -25,7 +25,12 @@ measure() {  # runs a command, prints its wall time and peak memory
 }
 
 git -C "$repo" worktree add -q --detach "$work/reference" d688ccb
-current=(--region "$region")
+case $region in  # the reference's named boxes (roadpack itself only takes --bbox)
+    bogota) current=(--bbox 4.45,-74.25,4.84,-73.98) ;;
+    cundinamarca) current=(--bbox 3.70,-74.95,5.90,-73.00) ;;
+    colombia) current=(--bbox -4.5,-82.0,13.6,-66.8) ;;
+    *) current=() ;;
+esac
 if [ "$region" = all ]; then
     # The reference only knows three named boxes: give it one that covers the world.
     sed -i.bak 's/^REGIONS = {/REGIONS = {\n    "all": (-90.0, -180.0, 90.0, 180.0),/' "$work/reference/build_graph.py"
