@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (0.2.0)
+## 0.2.0 (2026-12-06)
 
 **Breaking:** `roadpack build --region` is gone. The three named boxes (Bogotá, Cundinamarca, Colombia) were specific
 to the project roadpack was built for; use `--bbox` instead, e.g. `--bbox 4.45,-74.25,4.84,-73.98` for Bogotá (the

@@ -9,8 +9,9 @@
 
 roadpack compila un extracto de OpenStreetMap en un `.gmap`: un grafo vial binario y compacto con una
 **jerarquía de contracción** precalculada, organizado para que un dispositivo con unos pocos MB de RAM rutee
-leyendo directo de una microSD, sin cargar nunca el mapa. Toda Colombia ocupa 256 MB (datos de OSM del 27-10-2026), con
-las restricciones de giro, y un ESP32-S3 encuentra la ruta de 963 km de Bogotá a Cartagena en menos de 3 segundos, con la caché vacía ([en el dispositivo](#en-el-dispositivo)).
+leyendo directo de una microSD, sin cargar nunca el mapa. Toda Colombia ocupa 256 MB (datos de OSM del
+27-10-2026), con las restricciones de giro, y un ESP32-S3 encuentra la ruta de 963 km de Bogotá a Cartagena en
+menos de 3 segundos, con la caché vacía ([en el dispositivo](#en-el-dispositivo)).
 
 [Read in English](README.md)
 
@@ -31,7 +32,8 @@ de compilación que produce un mapa sobre el que ese dispositivo puede rutear.
   cercanas queden en las mismas páginas de la SD, un índice espacial disperso para ubicar la posición del GPS, y
   el archivo partido en pedazos de 4 MiB porque FAT sin *fast seek* es lento con archivos grandes.
 - **Verificado.** La jerarquía coincide con A* en 2.200 rutas al azar de 22 regiones, y la salida del generador
-  se compara con la implementación de referencia original ([cómo](docs/SCALING.md), en inglés).
+  se compara con la implementación de referencia original ([cómo](docs/SCALING.md), en inglés). Cualquier mapa
+  se puede revisar con `roadpack verify`.
 
 Nació para un navegador de moto sin conexión, y funciona en él: una Waveshare ESP32-S3 con pantalla AMOLED
 redonda de 466×466 que lee el mapa de una microSD.
@@ -78,8 +80,8 @@ Route: 13.9 km, ~19 min, 155 edges, 11 maneuvers
 - `verify` revisa un mapa, en un archivo o en pedazos: posiciones, nodos, aristas, grilla, geometría, nombres, cada
   arco de la jerarquía contra su arista o sus dos mitades, y las copias de cruces; luego la jerarquía contra A* en
   rutas al azar. Sirve para la copia en la SD: un bloque del archivo cambiado por bytes de otra parte del mismo, lo
-  que le hizo una SD falsificada a un mapa, se detectó siempre en 300 intentos en Bogotá y 40 en Colombia. `--routes 0` revisa solo el
-  formato: 0,4 s para toda Colombia.
+  que le hizo una SD falsificada a un mapa, se detectó siempre en 300 intentos en Bogotá y 40 en Colombia.
+  `--routes 0` revisa solo el formato: 0,4 s para toda Colombia.
 - `benchmark` (o `stats`) rutea entre pares de nodos al azar y reporta los nodos asentados y los KB del archivo que
   lee cada ruta, que es lo que la SD tiene que entregar. Con una región o un extracto, antes arma el mapa si en
   `out/` no hay uno al día.
@@ -159,7 +161,7 @@ Lo que hizo la diferencia:
   se frenaba unos 9 s en una de cada tres rutas y a veces fallaba una lectura aun con reintentos. Una lectura
   fallida deja ceros donde iban los datos, sin avisar, así que el dispositivo las cuenta y vuelve a calcular la
   ruta. La misma tarjeta guardó una vez una copia del mapa con 16 KB de un pedazo cambiados por otros datos, sin
-  ningún error: hay que comparar los archivos después de copiarlos a la tarjeta.
+  ningún error: hay que correr `roadpack verify --routes 0` sobre la copia en la tarjeta, que lo detecta.
 
 ## Límites
 
@@ -182,7 +184,10 @@ Lo que hizo la diferencia:
 | `roadpack.ch` | Jerarquía de contracción (RoutingKit, `build_ch.cpp`) |
 | `roadpack.format` | El formato `.gmap`: escritor, lector y pedazos para la SD |
 | `roadpack.routing` | Ruteo de referencia: consulta con la CH, A*, maniobras giro a giro |
-| `roadpack.stats`, `roadpack.preview` | Muestreo de rutas; PNG de una ruta y de la pantalla de cada maniobra |
+| `roadpack.pipeline` | La construcción completa, y lo que daría un extracto sin armar la jerarquía (`inspect`) |
+| `roadpack.geofabrik` | Índice de Geofabrik, búsqueda de regiones y descargas retomables, verificadas con MD5 |
+| `roadpack.verify` | Cada sección de un `.gmap` contra el formato, y luego jerarquía = A* |
+| `roadpack.stats`, `roadpack.preview` | Muestreo de rutas (`benchmark`); PNG de una ruta y de la pantalla de cada maniobra |
 | `benchmarks/` | Scripts de benchmarks, validación y comparación con la referencia, con sus resultados |
 | `reader/` | Lector y router en C99 para microcontroladores ([reader/README.md](reader/README.md), en inglés) |
 
