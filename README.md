@@ -42,11 +42,12 @@ display, reading the map from a microSD card.
 pip install roadpack
 
 roadpack list colom        # Geofabrik regions whose id or name contains "colom"
+roadpack inspect colombia  # before building: date of the data, km by road class, turn restrictions, map size
 roadpack build colombia     # downloads data/colombia-261205.osm.pbf if needed -> out/colombia.gmap
 roadpack build colombia --bbox 4.45,-74.25,4.84,-73.98 -o out/bogota.gmap    # only the roads of Bogotá
 roadpack build any.osm.pbf  # or any other extract (e.g. from https://extract.bbbike.org) -> out/any.gmap
 
-roadpack info  out/bogota.gmap
+roadpack inspect out/bogota.gmap
 roadpack route out/bogota.gmap --from 4.5981,-74.0760 --to 4.6766,-74.0482 --check --images out/preview
 roadpack stats out/bogota.gmap --routes 200
 ```
@@ -68,6 +69,9 @@ Route: 13.9 km, ~19 min, 155 edges, 11 maneuvers
   [Geofabrik](https://download.geofabrik.de/) is a free service: please download only what you need.
 - `build` writes the `.gmap` and the same file split into chunks for the SD card (`out/bogota/0000.bin`, …).
   `--profile car` applies car access and one-way rules instead of motorcycle ones.
+- `inspect` (or `info`) on an extract builds the graph but not the contraction hierarchy, the slow part, and
+  gives every section of the `.gmap` exactly except the hierarchy's, which it estimates (Colombia: about 258 MB,
+  built 256 MB). On a `.gmap` it lists what is inside.
 - `route` routes like a device would and prints the maneuvers; `--check` compares with A* on the full graph,
   `--images` renders the route and each maneuver screen.
 - `stats` routes between random pairs of nodes and reports the nodes settled and the KB of the file each route

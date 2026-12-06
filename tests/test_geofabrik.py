@@ -434,3 +434,12 @@ def test_search_by_name_and_ignoring_case(index):
     assert [r.id for r in geofabrik.search(index, "south am")] == ["south-america"]  # only in the name
     assert [r.id for r in geofabrik.search(index, "State")] == ["us/california"]
     assert [r.id for r in geofabrik.search(index, "COLOM")] == ["colombia"]
+
+
+def test_inspect_a_region_already_downloaded(town_pbf, tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    main(["inspect", "colombia", "--json"])
+    out, err = capsys.readouterr()
+    s = json.loads(out)  # only the JSON on stdout; "Using ..." goes to stderr
+    assert s["file"] == "data/colombia-261205.osm.pbf" and s["data_date"] == "2026-12-05"  # from the name
+    assert "Using data/colombia-261205.osm.pbf" in err

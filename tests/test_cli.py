@@ -45,6 +45,39 @@ def test_info_reads_a_chunk_directory(built, capsys):
     assert "nodes" in capsys.readouterr().out
 
 
+def test_inspect_tells_a_gmap_by_its_content(built, tmp_path, capsys):
+    renamed = tmp_path / "map.bin"
+    renamed.write_bytes(built.read_bytes())
+    main(["inspect", str(renamed), "--json"])
+    assert json.loads(capsys.readouterr().out)["size"] == built.stat().st_size
+    with pytest.raises(SystemExit, match="nothing.gmap: no such file"):
+        main(["inspect", str(tmp_path / "nothing.gmap")])
+
+
+def test_inspect_an_extract_matches_its_build(town, built, capsys):
+    """Everything inspect says about an extract is what build makes of it, but for the hierarchy's size."""
+    from roadpack.format import Gmap
+    main(["inspect", str(town.osm), "--bbox", BBOX, "--json"])
+    s = json.loads(capsys.readouterr().out)
+    g = Gmap(built)
+    assert (s["nodes"], s["edges"]) == (g.node_count, g.edge_count)
+    real = g.section_sizes()
+    for name, size in s["sections_without_ch"].items():
+        assert size == real[name] or name == "names" and 0 <= real[name] - size < 4  # names: then padding to 4
+    km = sum(g.length[e] for e in range(g.edge_count)) / 1000  # every direction: two-way roads count twice
+    assert s["km"] * 2 - s["oneway_km"] == pytest.approx(km, rel=0.01)
+    assert sum(s["km_by_class"].values()) == pytest.approx(s["km"])
+    est = s["gmap_bytes_estimate"]
+    assert est["low"] < est["likely"] < est["high"]
+    assert s["data_date"] is None and s["file"] == str(town.osm)
+
+
+def test_inspect_text(town, capsys):
+    main(["inspect", str(town.osm), "--bbox", BBOX, "--profile", "car"])
+    out = capsys.readouterr().out
+    assert "car: " in out and "km of road" in out and "graph:" in out and "exact but for the contraction" in out
+
+
 def test_route_check_and_images(town, built, tmp_path, capsys):
     a, d = town.points["A"], town.points["north_exit"]
     main(["route", str(built), "--from", f"{a[0]},{a[1]}", "--to", f"{d[0]},{d[1]}", "--check",
@@ -112,3 +145,18 @@ def test_version(capsys):
     with pytest.raises(SystemExit):
         main(["--version"])
     assert capsys.readouterr().out.startswith("roadpack ")
+
+
+def test_inspect_counts_turn_restrictions_like_build(tmp_path, capsys):
+    from roadpack.format import Gmap
+    from test_golden import GRID_BBOX, _restricted_grid
+    osm = _restricted_grid(tmp_path)
+    bbox = ",".join(map(str, GRID_BBOX))
+    main(["build", str(osm), "--bbox", bbox, "-o", str(tmp_path / "g.gmap"), "--no-chunks"])
+    capsys.readouterr()
+    main(["inspect", str(osm), "--bbox", bbox, "--json"])
+    s = json.loads(capsys.readouterr().out)
+    g = Gmap(tmp_path / "g.gmap")
+    assert s["restrictions"]["restrictions_applied"] == 4 and s["restrictions"]["node_copies"] == g.copy_count > 0
+    assert (s["nodes"], s["edges"]) == (g.node_count, g.edge_count)
+    assert s["sections_without_ch"]["copies"] == g.section_sizes()["copies"]

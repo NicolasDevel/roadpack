@@ -2,6 +2,8 @@
 import time
 from pathlib import Path
 
+import numpy as np
+
 from .ch import build_graph_ch
 from .format import CHUNK_SIZE, write_chunks, write_gmap
 from .graph import CELL_DEG, SIMPLIFY_TOLERANCE_M, build_graph, split_restricted_nodes
@@ -53,3 +55,68 @@ def build(pbf: Path, bbox, profile: Profile, out: Path, chunk_dir: Path | None =
         stats["chunks"] = write_chunks(out, chunk_dir, chunk_size)
     stats["total_seconds"] = time.time() - t0
     return stats
+
+
+# Bytes of contraction hierarchy (both sections) per directed edge across the 22 benchmark regions: lowest, median,
+# highest. Everything else in a .gmap is computed exactly from the graph.
+CH_BYTES_PER_EDGE = (29.4, 32.9, 41.2)
+
+
+def osm_header(pbf: Path) -> dict:
+    """What the extract says about itself: the date of its data, the box it covers and what wrote it."""
+    import osmium
+
+    reader = osmium.io.Reader(str(pbf), osmium.osm.osm_entity_bits.NOTHING)
+    try:
+        h = reader.header()
+        box = h.box()
+        bounds = None
+        if box.valid():
+            bounds = [box.bottom_left.lat, box.bottom_left.lon, box.top_right.lat, box.top_right.lon]
+        return {"data_timestamp": h.get("osmosis_replication_timestamp") or None, "bounds": bounds,
+                "generator": h.get("generator") or None}
+    finally:
+        reader.close()
+
+
+def summarize(pbf: Path, bbox, profile: Profile, restrictions=True, cell_deg=CELL_DEG,
+              simplify_tolerance_m=SIMPLIFY_TOLERANCE_M, log=_log) -> dict:
+    """What a build of pbf would contain, without the contraction hierarchy: roads by class, turn restrictions,
+    the graph, and the size of the .gmap (exact but for the hierarchy, which is estimated from the edges)."""
+    import os
+    from types import SimpleNamespace
+
+    from .format.spec import ROAD_CLASSES
+
+    t0 = time.time()
+    log(f"Reading {pbf} (bbox {', '.join(f'{v:g}' for v in bbox)}, profile {profile.name}) ...")
+    network = load_roads(pbf, bbox, profile, restrictions)
+    graph = build_graph(network, cell_deg, simplify_tolerance_m)  # ValueError if there are no drivable roads
+    graph = split_restricted_nodes(graph, network.way_ids, network.restrictions)
+
+    # Each segment (a piece of road between two junctions) once, whatever its directions.
+    segments, first = np.unique(graph.segment, return_index=True)
+    road_class = graph.flags[first] & 0x0F
+    km = np.bincount(road_class, weights=graph.seg_length[segments], minlength=len(ROAD_CLASSES)) / 1000
+    oneway_km = graph.seg_length[segments][np.bincount(graph.segment)[segments] == 1].sum() / 1000
+    # The writer itself, with an empty hierarchy and nowhere to write, gives the exact size of every other section.
+    sections = write_gmap(graph, SimpleNamespace(forward=b"", backward=b""), Path(os.devnull))
+    low, mid, high = (sections["total"] + 4 + graph.edge_count * b for b in CH_BYTES_PER_EDGE)  # 4: alignment
+    st = graph.stats
+    return {
+        "profile": profile.name,
+        "drivable_ways": network.way_count,
+        "osm_nodes": network.node_count,
+        "km": float(km.sum()),
+        "oneway_km": float(oneway_km),
+        "km_by_class": {ROAD_CLASSES[c]: float(v) for c, v in enumerate(km) if v},
+        "restrictions": {k: st[k] for k in ("restrictions", "restrictions_applied", "restrictions_not_found",
+                                            "restrictions_ambiguous", "restrictions_unsupported", "node_copies")},
+        "nodes": graph.node_count,
+        "edges": graph.edge_count,
+        "bounds": list(graph.bounds),
+        "gmap_bytes_estimate": {"low": int(low), "likely": int(mid), "high": int(high)},
+        "sections_without_ch": {k: v for k, v in sections.items() if not k.startswith("ch_") and k != "total"
+                                and k not in ("unique_names", "grid_cells")},
+        "seconds": time.time() - t0,
+    }

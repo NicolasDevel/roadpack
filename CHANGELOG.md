@@ -12,6 +12,10 @@ same box, the same map byte for byte).
   already there.
 - `roadpack build <region>`: a Geofabrik region as well as a file. Uses the newest extract of the region in `data/`
   (no network) and downloads one only if there is none. `-o` is optional: `out/<region or file name>.gmap`.
+- `roadpack inspect` (`info` is now its alias): on a `.gmap` as before; on an extract or a Geofabrik region, the
+  date of the data, km of road by class, turn restrictions, the graph and the size of the `.gmap`, exact except for
+  the contraction hierarchy, which is estimated. It takes `--bbox`, `--profile` and `--no-restrictions` like `build`.
+- Sizes are printed in decimal MB everywhere (`info` and `build` used MiB and called them MB).
 - The `.gmap` output is unchanged: a regression test pins the bytes of four small maps.
 - Requires Pillow 10.1 or newer (`route --images`).
 
