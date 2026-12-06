@@ -65,7 +65,7 @@ It is still computed by [RoutingKit](https://github.com/RoutingKit/RoutingKit) i
 
 ### 4. A lighter reader
 
-The Python reader that `route`, `stats` and the validation use kept every column as a Python list. It now
+The Python reader that `route`, `benchmark` and the validation use kept every column as a Python list. It now
 keeps `memoryview`s over numpy arrays: the same fast element access, at 4 to 8 bytes per value instead of
 ~32. With it, a country map can be loaded to sample routes (Colombia: 0.8 GB).
 

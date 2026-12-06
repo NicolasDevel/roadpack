@@ -83,10 +83,10 @@ def measure(name, label, group, extract):
                                           "--stats-json", stats_file])
     build = json.loads(stats_file.read_text())
     print(f"   built in {build_s:.0f} s, {build_rss / 2**30:.1f} GiB peak; sampling {ROUTES} routes", flush=True)
-    routes_json, _, stats_rss = run_measured([sys.executable, "-m", "roadpack", "stats", out, "--routes", ROUTES,
+    routes_json, _, stats_rss = run_measured([sys.executable, "-m", "roadpack", "benchmark", out, "--routes", ROUTES,
                                               "--check", CHECK, "--json"])
     routes = json.loads(routes_json)
-    info = json.loads(run_measured([sys.executable, "-m", "roadpack", "info", out, "--json"])[0])
+    info = json.loads(run_measured([sys.executable, "-m", "roadpack", "inspect", out, "--json"])[0])
     return {
         "name": name, "label": label, "group": group,
         "extract": {"file": pbf.name, "bytes": pbf.stat().st_size, "date": extract_date(pbf)},

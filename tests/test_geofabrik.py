@@ -484,3 +484,33 @@ def test_inspect_a_region_already_downloaded(town_pbf, tmp_path, monkeypatch, ca
     s = json.loads(out)  # only the JSON on stdout; "Using ..." goes to stderr
     assert s["file"] == "data/colombia-261205.osm.pbf" and s["data_date"] == "2026-12-05"  # from the name
     assert "Using data/colombia-261205.osm.pbf" in err
+
+
+def test_benchmark_builds_a_region_once(town_pbf, tmp_path, monkeypatch, capsys):
+    import roadpack.pipeline
+    monkeypatch.chdir(tmp_path)
+    main(["benchmark", "colombia", "--routes", "20", "--json"])
+    out, err = capsys.readouterr()
+    r = json.loads(out)  # building logs to stderr, stdout is only the JSON
+    assert r["map"] == "out/colombia.gmap" and r["build"]["nodes"] == r["nodes"] and r["routes"] > 0
+    assert "Wrote out/colombia.gmap" in err
+
+    builds = []
+    real_build = roadpack.pipeline.build
+    monkeypatch.setattr(roadpack.pipeline, "build", lambda *a, **k: builds.append(a) or real_build(*a, **k))
+    main(["benchmark", "colombia", "--routes", "5"])
+    assert builds == [] and "Using out/colombia.gmap (newer than" in capsys.readouterr().out
+    main(["benchmark", "colombia", "--routes", "5", "--rebuild"])
+    main(["benchmark", "colombia", "--routes", "5", "--profile", "car"])  # another profile: never the old map
+    assert len(builds) == 2 and builds[1][2].name == "car"
+
+
+def test_benchmark_rebuilds_a_map_older_than_its_extract(town_pbf, tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    main(["benchmark", "colombia", "--routes", "5", "-o", "elsewhere/c.gmap"])
+    old = time.time() - 3600
+    os.utime(tmp_path / "elsewhere" / "c.gmap", (old, old))
+    main(["benchmark", "colombia", "--routes", "5", "-o", "elsewhere/c.gmap"])
+    assert capsys.readouterr().out.count("Wrote elsewhere/c.gmap") == 2
+    with pytest.raises(SystemExit, match="nothing.gmap: no such file"):
+        main(["benchmark", "nothing.gmap"])

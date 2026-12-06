@@ -49,7 +49,8 @@ roadpack build otro.osm.pbf # o cualquier otro extracto (p. ej. de https://extra
 
 roadpack inspect out/bogota.gmap
 roadpack route out/bogota.gmap --from 4.5981,-74.0760 --to 4.6766,-74.0482 --check --images out/preview
-roadpack stats out/bogota.gmap --routes 200
+roadpack verify out/bogota          # cada sección contra el formato, luego jerarquía = A*; código de salida 1 si no
+roadpack benchmark colombia --routes 200   # arma out/colombia.gmap si falta y mide rutas al azar
 ```
 
 ```
@@ -74,8 +75,14 @@ Route: 13.9 km, ~19 min, 155 edges, 11 maneuvers
   Sobre un `.gmap`, dice lo que tiene adentro.
 - `route` rutea como lo haría el dispositivo e imprime las maniobras; `--check` compara con A* sobre el grafo
   completo y `--images` dibuja la ruta y la pantalla de cada maniobra.
-- `stats` rutea entre pares de nodos al azar y reporta los nodos asentados y los KB del archivo que lee cada ruta,
-  que es lo que la SD tiene que entregar.
+- `verify` revisa un mapa, en un archivo o en pedazos: posiciones, nodos, aristas, grilla, geometría, nombres, cada
+  arco de la jerarquía contra su arista o sus dos mitades, y las copias de cruces; luego la jerarquía contra A* en
+  rutas al azar. Sirve para la copia en la SD: un bloque del archivo cambiado por bytes de otra parte del mismo, lo
+  que le hizo una SD falsificada a un mapa, se detectó siempre en 300 intentos en Bogotá y 40 en Colombia. `--routes 0` revisa solo el
+  formato: 0,4 s para toda Colombia.
+- `benchmark` (o `stats`) rutea entre pares de nodos al azar y reporta los nodos asentados y los KB del archivo que
+  lee cada ruta, que es lo que la SD tiene que entregar. Con una región o un extracto, antes arma el mapa si en
+  `out/` no hay uno al día.
 
 La primera construcción descarga [RoutingKit](https://github.com/RoutingKit/RoutingKit) y compila un ayudante
 pequeño en `~/.cache/roadpack`: hacen falta `git` y un compilador de C++17.
@@ -142,7 +149,7 @@ formas y maniobras de los primeros 15 km.
 Lo que hizo la diferencia:
 
 - **El tiempo se va en esperar a la tarjeta.** Cada lectura al azar de 4 KiB cuesta unos 2,8 ms y el cálculo casi
-  no pesa, así que lo que hay que mirar son las lecturas por ruta (lo que reporta `roadpack stats`). Las páginas
+  no pesa, así que lo que hay que mirar son las lecturas por ruta (lo que reporta `roadpack benchmark`). Las páginas
   más grandes fueron más lentas: el costo crece con los bytes leídos.
 - **Armar las formas sobre la marcha.** Leer las formas y revisar cada cruce de una ruta de 963 km cuesta más que
   encontrarla (1.352 lecturas), así que el navegador solo arma 15 km por delante. Bogotá–Cartagena pasó de 8,2 a
