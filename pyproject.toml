@@ -16,7 +16,7 @@ classifiers = [
     "Topic :: Scientific/Engineering :: GIS",
     "Topic :: Software Development :: Embedded Systems",
 ]
-dependencies = ["osmium>=3.6", "numpy", "pillow"]
+dependencies = ["osmium>=3.6", "numpy", "pillow>=10.1"]  # 10.1: ImageFont.load_default(size=)
 
 [project.optional-dependencies]
 test = ["pytest"]

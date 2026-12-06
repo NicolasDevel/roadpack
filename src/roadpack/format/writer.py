@@ -24,7 +24,7 @@ def write_gmap(graph, ch, path: Path) -> dict:
     used = _first_occurrence_order(graph.seg_name[graph.seg_name >= 0])
     encoded = [graph.names[i].encode("utf-8") + b"\0" for i in used.tolist()]
     names_blob = b"".join(encoded)
-    name_off = np.full(len(graph.names) + 1, NONE, np.uint32)  # the extra slot maps -1 (no name) to NONE
+    name_off = np.full(len(graph.names), NONE, np.uint32)
     name_off[used] = np.cumsum([0] + [len(b) for b in encoded[:-1]]) if encoded else []
 
     # Geometry: count (u16), padding (u16), then lat/lon pairs. A segment's geometry is written the first time an
@@ -48,7 +48,10 @@ def write_gmap(graph, ch, path: Path) -> dict:
     edges = np.zeros(graph.edge_count, EDGE_DTYPE)
     edges["source"], edges["target"] = graph.source, graph.target
     edges["geom"] = seg_geom[graph.segment]
-    edges["name"] = name_off[graph.seg_name[graph.segment]]
+    seg_name = graph.seg_name[graph.segment]
+    named = seg_name >= 0  # -1: no name
+    edges["name"] = NONE
+    edges["name"][named] = name_off[seg_name[named]]
     edges["length"], edges["weight"] = graph.length_m, graph.weight
     edges["speed"], edges["flags"] = graph.speed, graph.flags
     edges_blob = edges.tobytes()
