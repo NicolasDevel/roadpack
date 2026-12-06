@@ -1,4 +1,4 @@
-"""Command line: roadpack list | download | build | info | stats | route."""
+"""Command line: roadpack list | download | build | inspect (info) | stats | route."""
 import argparse
 import json
 import sys
@@ -10,7 +10,7 @@ from . import __version__
 from .format.spec import ROAD_CLASSES
 
 def _mb(n):
-    return f"{n / 1048576:,.1f} MB"
+    return f"{n / 1e6:,.1f} MB"  # decimal, like the README and download
 
 
 def _point(text):
@@ -69,7 +69,7 @@ def cmd_download(args):
     download(find(load_index(), args.region), args.dir)
 
 
-def _extract(source, data_dir):
+def _extract(source, data_dir, log=print):
     """(.osm.pbf path, default map name) for a file, or for a Geofabrik region: the newest extract of it already in
     data_dir (no network needed), else downloaded."""
     from . import geofabrik
@@ -86,9 +86,9 @@ def _extract(source, data_dir):
         region = geofabrik.find(geofabrik.load_index(), source)
         local = geofabrik.latest_local(region.id, data_dir)
     if local is None:
-        local = geofabrik.download(region, data_dir)
+        local = geofabrik.download(region, data_dir, log=log)
     else:
-        print(f"Using {local} (data of {geofabrik.data_date(local)}; `roadpack download {region.id if region else source}` "
+        log(f"Using {local} (data of {geofabrik.data_date(local)}; `roadpack download {region.id if region else source}` "
               "gets a newer one if Geofabrik has it)")
     return local, geofabrik.DATED_NAME.sub("", local.name)
 
@@ -122,15 +122,67 @@ def cmd_build(args):
         args.stats_json.write_text(json.dumps(stats, indent=2) + "\n")
 
 
-def cmd_info(args):
+def _is_gmap(path):
+    """A .gmap file or a directory of its SD card chunks, by content rather than by name."""
+    from .format.spec import MAGIC
+
+    if path.is_dir():
+        return True
+    with open(path, "rb") as f:
+        return f.read(len(MAGIC)) == MAGIC
+
+
+def cmd_inspect(args):
+    path = Path(args.source)
+    if path.exists() and _is_gmap(path):
+        _inspect_gmap(path, args.json)
+    elif path.suffix == ".gmap" and not path.exists():
+        raise OSError(f"{path}: no such file")
+    else:
+        _inspect_osm(args)
+
+
+def _inspect_osm(args):
+    from .geofabrik import data_date
+    from .osm import PROFILES
+    from .pipeline import osm_header, summarize
+
+    log = (lambda m: print(m, file=sys.stderr)) if args.json else print  # --json: only the JSON on stdout
+    pbf, _ = _extract(args.source, args.data_dir, log)
+    header = osm_header(pbf)
+    s = summarize(pbf, args.bbox or WHOLE_WORLD, PROFILES[args.profile], not args.no_restrictions, log=log)
+    date = header["data_timestamp"] or data_date(pbf) or None
+    if args.json:
+        print(json.dumps({"file": str(pbf), "size": pbf.stat().st_size, "data_date": date,
+                          "extract_bounds": header["bounds"], "generator": header["generator"], **s}, indent=2))
+        return
+    est = s["gmap_bytes_estimate"]
+    print(f"\n{pbf}: OSM extract, {_mb(pbf.stat().st_size)}" + (f", data of {date}" if date else ""))
+    if header["bounds"]:
+        print("  extract covers: " + ", ".join(f"{v:.4f}" for v in header["bounds"]))
+    print(f"  {s['profile']}: {s['drivable_ways']:,} drivable ways, {s['osm_nodes']:,} OSM nodes, "
+          f"{s['km']:,.0f} km of road ({s['oneway_km']:,.0f} km one-way)")
+    for c, v in sorted(s["km_by_class"].items(), key=lambda kv: -kv[1]):
+        print(f"    {c:<12} {v:>12,.0f} km  {v / s['km']:6.1%}")
+    r = s["restrictions"]
+    if r["restrictions"]:
+        print(f"  turn restrictions: {r['restrictions_applied']:,} of {r['restrictions']:,} would apply "
+              f"({r['restrictions_not_found']:,} outside the network, {r['restrictions_ambiguous']:,} ambiguous, "
+              f"{r['restrictions_unsupported']:,} unsupported)")
+    print(f"  graph: {s['nodes']:,} nodes, {s['edges']:,} directed edges")
+    print(f"  .gmap: about {_mb(est['likely'])} ({_mb(est['low'])} to {_mb(est['high'])}): exact but for the "
+          "contraction hierarchy, estimated from the benchmark regions")
+
+
+def _inspect_gmap(path, as_json):
     from .format import Gmap
 
-    g = Gmap(args.gmap)
+    g = Gmap(path)
     sections = g.section_sizes()
     total = len(g.data)
     classes = Counter(f & 0x0F for f in g.flags)
     km = sum(length for length, src in zip(g.length, g.source) if not g.is_copy(src)) / 1000  # copies: same road
-    if args.json:
+    if as_json:
         print(json.dumps({
             "nodes": g.node_count, "edges": g.edge_count,
             "bounds": [g.min_lat, g.min_lon, g.max_lat, g.max_lon],
@@ -141,7 +193,7 @@ def cmd_info(args):
             "edges_by_class": {ROAD_CLASSES[c]: n for c, n in sorted(classes.items())},
         }, indent=2))
         return
-    print(f"{args.gmap}: .gmap v{g.version}, {_mb(total)}")
+    print(f"{path}: .gmap v{g.version}, {_mb(total)}")
     print(f"  {g.node_count:,} nodes, {g.edge_count:,} directed edges ({km:,.0f} km), "
           f"{total / g.node_count:.0f} bytes per node in total")
     print(f"  bounds: {g.min_lat:.4f},{g.min_lon:.4f} – {g.max_lat:.4f},{g.max_lon:.4f}")
@@ -263,10 +315,19 @@ def main(argv=None):
     b.add_argument("--stats-json", type=Path, metavar="FILE", help="also write the build statistics as JSON")
     b.set_defaults(func=cmd_build)
 
-    i = sub.add_parser("info", help="what is inside a .gmap", description="Counts, bounds and section sizes.")
-    i.add_argument("gmap", type=Path, help=".gmap file or directory of SD card chunks")
+    i = sub.add_parser("inspect", aliases=["info"], help="what is inside a .gmap, or what an OSM extract would give",
+                       description="For a .gmap (or a directory of its SD card chunks): counts, bounds and section "
+                                   "sizes. For an OSM extract or a Geofabrik region: the date of the data, roads by "
+                                   "class, turn restrictions, the graph and an estimate of the .gmap size, without "
+                                   "building the contraction hierarchy.")
+    i.add_argument("source", help=".gmap, directory of chunks, .osm.pbf or Geofabrik region")
+    i.add_argument("--bbox", type=_bbox, metavar="MINLAT,MINLON,MAXLAT,MAXLON",
+                   help="extract only: as in build (default: the whole extract)")
+    i.add_argument("--profile", choices=sorted(PROFILES), default="motorcycle", help="extract only: as in build")
+    i.add_argument("--no-restrictions", action="store_true", help="extract only: as in build")
+    i.add_argument("--data-dir", type=Path, default=Path("data"), help="as in build (default: data)")
     i.add_argument("--json", action="store_true", help="machine-readable output")
-    i.set_defaults(func=cmd_info)
+    i.set_defaults(func=cmd_inspect)
 
     st = sub.add_parser("stats", help="cost of random routes: nodes settled and KB read",
                         description="Route between random pairs of nodes like a device would and report how many "
