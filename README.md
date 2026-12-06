@@ -9,8 +9,9 @@
 
 roadpack compiles an OpenStreetMap extract into a `.gmap`: a compact binary road graph with a precomputed
 **contraction hierarchy**, laid out so that a device with a few MB of RAM routes straight from a microSD card,
-without ever loading the map. All of Colombia is 256 MB (OSM data of 2026-10-27), turn restrictions included, and an ESP32-S3 finds the 963 km
-route from Bogotá to Cartagena in under 3 seconds, with a cold cache ([on the device](#on-the-device)).
+without ever loading the map. All of Colombia is 256 MB (OSM data of 2026-10-27), turn restrictions included,
+and an ESP32-S3 finds the 963 km route from Bogotá to Cartagena in under 3 seconds, with a cold cache
+([on the device](#on-the-device)).
 
 [Leer en español](https://github.com/NicolasDevel/roadpack/blob/main/README.es.md)
 
@@ -31,7 +32,8 @@ map such a device can route on.
   card pages, a sparse spatial grid to snap a GPS fix, and the file split into 4 MiB chunks because FAT without
   fast seek is slow on large files.
 - **Verified.** The hierarchy matches A* on 2,200 random routes across 22 regions, and the builder's output is
-  checked against the original reference implementation ([how](https://github.com/NicolasDevel/roadpack/blob/main/docs/SCALING.md)).
+  checked against the original reference implementation ([how](https://github.com/NicolasDevel/roadpack/blob/main/docs/SCALING.md)). Any map can be checked
+  with `roadpack verify`.
 
 It was built for, and runs on, an offline motorcycle navigator: a Waveshare ESP32-S3 with a 466×466 round AMOLED
 display, reading the map from a microSD card.
@@ -78,8 +80,8 @@ Route: 13.9 km, ~19 min, 155 edges, 11 maneuvers
 - `verify` checks a map file by file or chunk by chunk: offsets, nodes, edges, grid, geometry, names, every
   hierarchy arc against its edge or its two halves, and the junction copies; then the hierarchy against A* on random
   routes. Run it on the copy on the SD card: a block of the file replaced by bytes from another part of it, which is
-  what a fake SD card did to a map, was caught every time in 300 tries on Bogotá and 40 on Colombia. `--routes 0` checks only the
-  format: 0.4 s for all of Colombia.
+  what a fake SD card did to a map, was caught every time in 300 tries on Bogotá and 40 on Colombia.
+  `--routes 0` checks only the format: 0.4 s for all of Colombia.
 - `benchmark` (or `stats`) routes between random pairs of nodes and reports the nodes settled and the KB of the
   file each route reads, which is what the SD card has to deliver. Given a region or an extract, it builds the map
   first unless an up-to-date one is in `out/`.
@@ -99,7 +101,7 @@ flowchart LR
 ```
 
 ```
-┌────────┬────────────┬──────────┬──────────────┬──────────┬───────┬────────────┬─────────────┐
+┌────────┬────────────┬──────────┬──────────────┬──────────┬───────┬────────────┬─────────────┬──────────┐
 │ header │ nodes      │ edges    │ spatial grid │ geometry │ names │ CH forward │ CH backward │ copies   │
 │ 80 B   │ 12 B × N+1 │ 28 B × E │ sparse       │ variable │ UTF-8 │            │             │ 8 B × K  │
 └────────┴────────────┴──────────┴──────────────┴──────────┴───────┴────────────┴─────────────┴──────────┘
@@ -156,8 +158,8 @@ What made the difference:
 - **Use a genuine card.** A counterfeit one (sold as a known brand, but its CID reports manufacturer 0x6F)
   stalled for about 9 s in one route out of three and sometimes failed a read even after retries. A failed read
   silently leaves zeros where the data should be, so the device counts them and computes the route again. The same
-  card once stored a copy of the map with 16 KB of one chunk replaced by other data, without any error: compare
-  the files after copying them to the card.
+  card once stored a copy of the map with 16 KB of one chunk replaced by other data, without any error: run
+  `roadpack verify --routes 0` on the copy on the card, which catches that.
 
 ## Limits
 
@@ -179,7 +181,10 @@ What made the difference:
 | `roadpack.ch` | Contraction hierarchy (RoutingKit, `build_ch.cpp`) |
 | `roadpack.format` | The `.gmap` format: writer, reader, SD card chunks |
 | `roadpack.routing` | Reference routing: CH query, A*, turn-by-turn maneuvers |
-| `roadpack.stats`, `roadpack.preview` | Route sampling; PNG of a route and of each maneuver screen |
+| `roadpack.pipeline` | The whole build, and what an extract would give without building the hierarchy (`inspect`) |
+| `roadpack.geofabrik` | Geofabrik index, region lookup and resumable, MD5-checked downloads |
+| `roadpack.verify` | Every section of a `.gmap` against the format, then hierarchy = A* |
+| `roadpack.stats`, `roadpack.preview` | Route sampling (`benchmark`); PNG of a route and of each maneuver screen |
 | `benchmarks/` | Benchmark, validation and reference-comparison scripts, with their results |
 | `reader/` | C99 reader and router for microcontrollers ([reader/README.md](https://github.com/NicolasDevel/roadpack/blob/main/reader/README.md)) |
 
