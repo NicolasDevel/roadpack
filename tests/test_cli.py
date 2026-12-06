@@ -1,5 +1,6 @@
 """The roadpack command, end to end."""
 import json
+import re
 
 import pytest
 
@@ -57,18 +58,26 @@ def test_inspect_tells_a_gmap_by_its_content(built, tmp_path, capsys):
 def test_inspect_an_extract_matches_its_build(town, built, capsys):
     """Everything inspect says about an extract is what build makes of it, but for the hierarchy's size."""
     from roadpack.format import Gmap
+    from roadpack.pipeline import CH_BYTES_PER_EDGE
     main(["inspect", str(town.osm), "--bbox", BBOX, "--json"])
     s = json.loads(capsys.readouterr().out)
     g = Gmap(built)
+    stats = json.loads(built.with_suffix(".json").read_text())
     assert (s["nodes"], s["edges"]) == (g.node_count, g.edge_count)
+    assert (s["drivable_ways"], s["osm_nodes"]) == (stats["osm_ways"], stats["osm_nodes"])
+    assert s["bounds"] == pytest.approx([g.min_lat, g.min_lon, g.max_lat, g.max_lon], abs=1e-6)
+    assert s["size"] == town.osm.stat().st_size
     real = g.section_sizes()
     for name, size in s["sections_without_ch"].items():
         assert size == real[name] or name == "names" and 0 <= real[name] - size < 4  # names: then padding to 4
     km = sum(g.length[e] for e in range(g.edge_count)) / 1000  # every direction: two-way roads count twice
     assert s["km"] * 2 - s["oneway_km"] == pytest.approx(km, rel=0.01)
     assert sum(s["km_by_class"].values()) == pytest.approx(s["km"])
+    # The estimate is the built file to the byte, except for the hierarchy (estimated per edge).
     est = s["gmap_bytes_estimate"]
-    assert est["low"] < est["likely"] < est["high"]
+    not_ch = len(g.data) - real["ch_forward"] - real["ch_backward"]
+    for key, per_edge in zip(("low", "likely", "high"), CH_BYTES_PER_EDGE):
+        assert est[key] - int(g.edge_count * per_edge) == not_ch
     assert s["data_date"] is None and s["file"] == str(town.osm)
 
 
@@ -76,6 +85,12 @@ def test_inspect_text(town, capsys):
     main(["inspect", str(town.osm), "--bbox", BBOX, "--profile", "car"])
     out = capsys.readouterr().out
     assert "car: " in out and "km of road" in out and "graph:" in out and "exact but for the contraction" in out
+    assert re.search(r"\n    residential +[\d,]+ km +[\d.]+%", out)  # one row per road class
+
+
+def test_sizes_are_decimal_mb():
+    from roadpack.cli import _mb
+    assert _mb(255_763_092) == "255.8 MB"  # in MiB it would be 243.9
 
 
 def test_route_check_and_images(town, built, tmp_path, capsys):
@@ -160,3 +175,13 @@ def test_inspect_counts_turn_restrictions_like_build(tmp_path, capsys):
     assert s["restrictions"]["restrictions_applied"] == 4 and s["restrictions"]["node_copies"] == g.copy_count > 0
     assert (s["nodes"], s["edges"]) == (g.node_count, g.edge_count)
     assert s["sections_without_ch"]["copies"] == g.section_sizes()["copies"]
+    main(["inspect", str(osm), "--bbox", bbox])
+    assert "turn restrictions: 4 of 4 would apply" in capsys.readouterr().out
+
+    main(["build", str(osm), "--bbox", bbox, "-o", str(tmp_path / "plain.gmap"), "--no-chunks", "--no-restrictions"])
+    capsys.readouterr()
+    main(["inspect", str(osm), "--bbox", bbox, "--no-restrictions", "--json"])
+    s = json.loads(capsys.readouterr().out)
+    plain = Gmap(tmp_path / "plain.gmap")
+    assert s["restrictions"]["restrictions_applied"] == s["restrictions"]["node_copies"] == 0
+    assert (s["nodes"], s["edges"]) == (plain.node_count, plain.edge_count) != (g.node_count, g.edge_count)

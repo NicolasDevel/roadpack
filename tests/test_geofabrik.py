@@ -358,6 +358,47 @@ def town_pbf(town, tmp_path):
     return out
 
 
+# Lat and lon deliberately different, so that swapping them shows.
+HEADER_BOX = (4.55, -74.2, 4.75, -74.0)
+
+
+@pytest.fixture
+def town_pbf_with_header(town, tmp_path):
+    """The town as an extract whose header gives a date (not the one in its name), a box and a generator."""
+    import osmium
+    h = osmium.io.Header()
+    h.set("osmosis_replication_timestamp", "2026-12-01T00:00:00Z")
+    h.set("generator", "roadpack-tests")
+    min_lat, min_lon, max_lat, max_lon = HEADER_BOX
+    h.add_box(osmium.osm.Box(osmium.osm.Location(min_lon, min_lat), osmium.osm.Location(max_lon, max_lat)))
+    out = tmp_path / "colombia-261205.osm.pbf"
+    with osmium.SimpleWriter(str(out), header=h) as w:
+        for o in osmium.FileProcessor(str(town.osm)):
+            w.add(o)
+    return out
+
+
+def test_inspect_reads_the_extract_header(town_pbf_with_header, capsys):
+    main(["inspect", str(town_pbf_with_header), "--json"])
+    s = json.loads(capsys.readouterr().out)
+    assert s["data_date"] == "2026-12-01T00:00:00Z"  # the header wins over the name (261205)
+    assert s["extract_bounds"] == list(HEADER_BOX) and s["generator"] == "roadpack-tests"
+    assert s["size"] == town_pbf_with_header.stat().st_size
+    main(["inspect", str(town_pbf_with_header)])
+    out = capsys.readouterr().out
+    assert "data of 2026-12-01T00:00:00Z" in out and "extract covers: 4.5500, -74.2000, 4.7500, -74.0000" in out
+
+
+def test_inspect_json_stays_clean_while_downloading(index, town_pbf, tmp_path, monkeypatch, capsys):
+    def fake_download(region, dest_dir, log=print):
+        log(f"Downloading {region.name}")
+        return town_pbf
+    monkeypatch.setattr(geofabrik, "download", fake_download)
+    main(["inspect", "south-america", "--data-dir", str(tmp_path / "empty"), "--json"])
+    out, err = capsys.readouterr()
+    assert json.loads(out)["file"] == str(town_pbf) and "Downloading South America" in err
+
+
 def test_local_names_do_not_collide(index, tmp_path):
     georgia, us_georgia = index[2], index[3]
     assert geofabrik.local_name(georgia, "georgia-261205.osm.pbf") == "georgia-261205.osm.pbf"

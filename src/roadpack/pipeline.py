@@ -101,7 +101,7 @@ def summarize(pbf: Path, bbox, profile: Profile, restrictions=True, cell_deg=CEL
     oneway_km = graph.seg_length[segments][np.bincount(graph.segment)[segments] == 1].sum() / 1000
     # The writer itself, with an empty hierarchy and nowhere to write, gives the exact size of every other section.
     sections = write_gmap(graph, SimpleNamespace(forward=b"", backward=b""), Path(os.devnull))
-    low, mid, high = (sections["total"] + 4 + graph.edge_count * b for b in CH_BYTES_PER_EDGE)  # 4: alignment
+    low, mid, high = (sections["total"] + graph.edge_count * b for b in CH_BYTES_PER_EDGE)  # total: alignment too
     st = graph.stats
     return {
         "profile": profile.name,
