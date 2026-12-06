@@ -1,10 +1,15 @@
 """Geofabrik index and downloads, against a local server that behaves like download.geofabrik.de (no network)."""
 import calendar
 import hashlib
+import http.client
 import json
 import os
+import shutil
+import ssl
 import threading
 import time
+import urllib.error
+import urllib.request
 from email.utils import formatdate
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -70,6 +75,13 @@ class Geofabrik(BaseHTTPRequestHandler):
             s.cut_after = None
             self.close_connection = True
             return
+        if s.stall_after is not None and len(body) > s.stall_after:  # send part, then nothing
+            self.wfile.write(body[:s.stall_after])
+            self.wfile.flush()
+            s.stall_after = None
+            time.sleep(1)
+            self.close_connection = True
+            return
         self.wfile.write(body)
 
     def _send(self, code, body):
@@ -83,7 +95,7 @@ class Geofabrik(BaseHTTPRequestHandler):
 def server():
     s = ThreadingHTTPServer(("127.0.0.1", 0), Geofabrik)
     s.base = f"http://127.0.0.1:{s.server_address[1]}"
-    s.requests, s.cut_after, s.md5 = [], None, hashlib.md5(EXTRACT).hexdigest()
+    s.requests, s.cut_after, s.stall_after, s.md5 = [], None, None, hashlib.md5(EXTRACT).hexdigest()
     threading.Thread(target=s.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
     yield s
     s.shutdown()
@@ -199,3 +211,70 @@ def test_download_command(server, index, tmp_path, capsys):
     assert "Downloading Colombia (colombia): 1.0 MB, data of 2026-12-05" in capsys.readouterr().out
     with pytest.raises(SystemExit, match="ambiguous"):
         main(["download", "springfield", "-d", str(tmp_path)])
+
+
+def test_stalled_download_keeps_the_part(server, index, tmp_path, monkeypatch):
+    monkeypatch.setattr(geofabrik, "TIMEOUT", 0.3)
+    server.stall_after = 300_000
+    with pytest.raises(OSError, match=r"download of colombia interrupted \(.*timed out.*\); run the same command"):
+        geofabrik.download(index[1], tmp_path, log=lambda _: None)
+    assert (tmp_path / "colombia-261205.osm.pbf.part").stat().st_size == 300_000
+    assert geofabrik.download(index[1], tmp_path, log=lambda _: None).read_bytes() == EXTRACT
+
+
+@pytest.mark.parametrize("error", [ConnectionResetError(54, "Connection reset by peer"), TimeoutError("timed out"),
+                                   urllib.error.URLError("network is unreachable"), ssl.SSLError("bad record")])
+def test_network_errors_say_run_again(error, server, index, tmp_path, monkeypatch):
+    read = http.client.HTTPResponse.read1
+
+    def failing(self, *args):
+        if getattr(self, "url", "").endswith(DATED):  # the extract, not the .md5
+            failing.calls += 1
+            if failing.calls == 2:
+                raise error
+        return read(self, *args)
+    failing.calls = 0
+    monkeypatch.setattr(http.client.HTTPResponse, "read1", failing)
+    with pytest.raises(OSError, match="download of colombia interrupted .*run the same command again"):
+        geofabrik.download(index[1], tmp_path, log=lambda _: None)
+    assert 0 < (tmp_path / "colombia-261205.osm.pbf.part").stat().st_size < len(EXTRACT)
+
+
+def test_disk_errors_are_not_called_interruptions(server, index, tmp_path, monkeypatch):
+    def full(*args):
+        raise OSError(28, "No space left on device")
+    monkeypatch.setattr(geofabrik.shutil, "disk_usage", lambda _: shutil._ntuple_diskusage(1, 0, 1 << 40))
+    real_open = open
+
+    def opener(path, mode="r", *args, **kwargs):
+        f = real_open(path, mode, *args, **kwargs)
+        if str(path).endswith(".part"):
+            f.write = full
+        return f
+    monkeypatch.setattr("builtins.open", opener)
+    with pytest.raises(OSError, match="No space left") as e:
+        geofabrik.download(index[1], tmp_path, log=lambda _: None)
+    assert "interrupted" not in str(e.value)
+
+
+def test_missing_certificates_say_what_to_do(index, monkeypatch):
+    def no_certificates(self, request, *args, **kwargs):
+        raise urllib.error.URLError(ssl.SSLCertVerificationError(1, "certificate verify failed"))
+    monkeypatch.setattr(urllib.request.OpenerDirector, "open", no_certificates)
+    for call in (lambda: geofabrik.resolve("https://download.geofabrik.de/x-latest.osm.pbf"),
+                 lambda: geofabrik._expected_md5("https://download.geofabrik.de/x-261205.osm.pbf")):
+        with pytest.raises(OSError, match="cannot verify the certificate of download.geofabrik.de") as e:
+            call()
+        assert "Install Certificates.command" in str(e.value) and "SSL_CERT_FILE" in str(e.value)
+
+
+def test_unfinished_downloads_of_older_extracts_are_deleted(server, index, tmp_path):
+    for name in ("colombia-261027.osm.pbf.part", "colombia-extra-261027.osm.pbf.part", "andorra-261027.osm.pbf.part",
+                 "colombia-261027.osm.pbf"):
+        (tmp_path / name).write_bytes(b"old")
+    lines = []
+    geofabrik.download(index[1], tmp_path, log=lines.append)
+    assert sorted(p.name for p in tmp_path.iterdir() if p.name != "cache") == [
+        "andorra-261027.osm.pbf.part", "colombia-261027.osm.pbf", "colombia-261205.osm.pbf",
+        "colombia-261205.osm.pbf.md5", "colombia-extra-261027.osm.pbf.part"]
+    assert lines[0] == "Deleting colombia-261027.osm.pbf.part: an unfinished download of an older extract"

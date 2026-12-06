@@ -4,11 +4,13 @@ https://download.geofabrik.de/ is a free service run by Geofabrik GmbH. Be gentl
 for a day and an extract is only downloaded again when it changed.
 """
 import difflib
+import glob
 import hashlib
 import http.client
 import json
 import re
 import shutil
+import ssl
 import sys
 import time
 import urllib.error
@@ -25,6 +27,7 @@ INDEX_MAX_AGE = 24 * 3600  # seconds
 TIMEOUT = 15  # seconds without an answer before giving up
 USER_AGENT = f"roadpack/{__version__} (+https://github.com/NicolasDevel/roadpack)"
 BLOCK = 1 << 20
+DATED_NAME = re.compile(r"-(\d\d)(\d\d)(\d\d)\.osm\.pbf$")  # colombia-261205.osm.pbf: data of 2026-12-05
 
 
 @dataclass(frozen=True)
@@ -49,11 +52,30 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+# Network failures while downloading: the .part stays and the same command continues it. Disk errors are not here.
+NETWORK_ERRORS = (http.client.HTTPException, urllib.error.URLError, TimeoutError, ConnectionError, ssl.SSLError)
+
+
 def _open(url, headers=None, follow=True):
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, **(headers or {})})
-    if follow:
-        return urllib.request.urlopen(request, timeout=TIMEOUT)
-    return urllib.request.build_opener(_NoRedirect).open(request, timeout=TIMEOUT)
+    try:
+        if follow:
+            return urllib.request.urlopen(request, timeout=TIMEOUT)
+        return urllib.request.build_opener(_NoRedirect).open(request, timeout=TIMEOUT)
+    except urllib.error.URLError as e:
+        if isinstance(e.reason, ssl.SSLCertVerificationError):
+            raise OSError(_certificate_help(url, e.reason)) from None
+        raise
+
+
+def _certificate_help(url, reason):
+    """Python from python.org on macOS has no CA certificates until "Install Certificates.command" is run."""
+    host = urllib.parse.urlparse(url).hostname
+    v = f"{sys.version_info.major}.{sys.version_info.minor}"
+    why = getattr(reason, "verify_message", None) or reason
+    return (f"cannot verify the certificate of {host} ({why}). This Python has no CA "
+            f"certificates: with Python from python.org on macOS, run \"/Applications/Python {v}/Install "
+            f"Certificates.command\"; or `pip install certifi` and set SSL_CERT_FILE=$(python3 -m certifi)")
 
 
 def _cache_file():
@@ -126,7 +148,7 @@ def resolve(url) -> Extract:
                 size = int(total) if total.isdigit() else int(r.headers.get("Content-Length", 0))
                 name = Path(urllib.parse.urlparse(url).path).name
                 modified = r.headers.get("Last-Modified")
-                if m := re.search(r"-(\d\d)(\d\d)(\d\d)\.osm\.pbf$", name):
+                if m := DATED_NAME.search(name):
                     date = f"20{m[1]}-{m[2]}-{m[3]}"
                 else:
                     date = parsedate_to_datetime(modified).date().isoformat() if modified else ""
@@ -175,6 +197,20 @@ class _Progress:
             print(file=sys.stderr)
 
 
+def _remove_old_parts(dest_dir, filename, log):
+    """Unfinished downloads of an older extract of the same region (colombia-261027.osm.pbf.part when the current
+    one is colombia-261205.osm.pbf) can never be resumed: delete them."""
+    m = DATED_NAME.search(filename)
+    if not m or not dest_dir.is_dir():
+        return
+    prefix = filename[:m.start()]
+    for old in dest_dir.glob(f"{glob.escape(prefix)}-*.osm.pbf.part"):
+        name = old.name.removesuffix(".part")
+        if name != filename and (n := DATED_NAME.search(name)) and name[:n.start()] == prefix:
+            log(f"Deleting {old.name}: an unfinished download of an older extract")
+            old.unlink()
+
+
 def download(region: Region, dest_dir, log=print) -> Path:
     """Download the current extract of a region into dest_dir, under its dated name, and check its MD5.
 
@@ -183,6 +219,7 @@ def download(region: Region, dest_dir, log=print) -> Path:
     dest_dir = Path(dest_dir)
     extract = resolve(region.pbf)
     path = dest_dir / extract.filename
+    _remove_old_parts(dest_dir, extract.filename, log)
     md5_path = path.with_name(path.name + ".md5")
     expected = _expected_md5(extract.url)
     date = f", data of {extract.date}" if extract.date else ""
@@ -211,10 +248,10 @@ def download(region: Region, dest_dir, log=print) -> Path:
                 if have and r.status != 206:  # the server ignored the range: start over
                     f.truncate(0)
                     progress = _Progress(extract.size, 0)
-                while chunk := r.read(BLOCK):
+                while chunk := r.read1(BLOCK):  # what has arrived: a cut loses nothing already received
                     f.write(chunk)
                     progress.add(len(chunk))
-    except http.client.HTTPException as e:  # connection cut: the .part stays for the next run
+    except NETWORK_ERRORS as e:  # the .part stays for the next run
         raise OSError(f"download of {region.id} interrupted ({e!r}); run the same command again to continue") from None
     finally:
         progress.close()
