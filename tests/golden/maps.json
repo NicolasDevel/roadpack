@@ -1,0 +1,166 @@
+{
+  "grid-1": {
+    "sections": {
+      "ch_backward": {
+        "bytes": 2984,
+        "sha256": "e8a2d3c4abe3aecaa5a8dcd0e6ea4d55d56718a7d2a3e4dacbfdae581e3b0360"
+      },
+      "ch_forward": {
+        "bytes": 2936,
+        "sha256": "92eb3ed022650705af27b1d519a6823183be6ae3ff3faafdd5bc01fb84737ceb"
+      },
+      "copies": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "edges": {
+        "bytes": 5040,
+        "sha256": "aa59578097d3b64f8f63dc78b8cda1a7c3437198e23e12f0374b4716e8418956"
+      },
+      "geometry": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "grid": {
+        "bytes": 656,
+        "sha256": "8ca281791e0b721494fe09e2661b5e2560e803f0291765aff259104307ac65f6"
+      },
+      "header": {
+        "bytes": 80,
+        "sha256": "e222b5002a6507232c61209e56090fe031d485ffab1887dc810972be0ff156a4"
+      },
+      "names": {
+        "bytes": 144,
+        "sha256": "18a1a04ffd2ce215f1adaeca1aed110383f345402c74d6d3b32e7f6a4261e54c"
+      },
+      "nodes": {
+        "bytes": 780,
+        "sha256": "8decd4ff6e7551626707e1b37158719391cacdbcea349f9f1c5fdabb3a20ebd8"
+      }
+    },
+    "sha256": "1a3b9e4a063de0af5212007e635814ec5eaeb118018dee90e0a6d088a5856e06"
+  },
+  "grid-restricted": {
+    "sections": {
+      "ch_backward": {
+        "bytes": 1676,
+        "sha256": "79c561b6b1a4dd2007a4f218581738cb62a77e10e610630b2d10d897c1dc2153"
+      },
+      "ch_forward": {
+        "bytes": 1644,
+        "sha256": "39fb028353e668fa3b6b8598dfd95765a16d2df654d868e5bd5df22893cb38df"
+      },
+      "copies": {
+        "bytes": 40,
+        "sha256": "30b373f8c1f4b29623212b6a50865cdce77ca226f0b015cef03ac547387b24c7"
+      },
+      "edges": {
+        "bytes": 3248,
+        "sha256": "4c781ee49a03b81cacc92b4605092a8804a8acfce7c97f9a9b9e8743c59b6bfa"
+      },
+      "geometry": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "grid": {
+        "bytes": 328,
+        "sha256": "c41f35a7faea376762cded5e19d9882fc316285079127610eec79b7c47153f27"
+      },
+      "header": {
+        "bytes": 80,
+        "sha256": "a990e17f2e9cc0ee9acdc95b5948a761d155cc6f3ad686e70c7594909aaa2540"
+      },
+      "names": {
+        "bytes": 108,
+        "sha256": "f59ccdc601dc1fb0a60f9b5b75e04626a6fa746ee0b0a768fcc74a05b08b0e7f"
+      },
+      "nodes": {
+        "bytes": 504,
+        "sha256": "07e626cfa07c0e75c4800307ed48dc5c3d959abacfa00a1ba3bba7e6096bee12"
+      }
+    },
+    "sha256": "9d4e6404d6a8b8daffb610c69e83812b62327e8a1beb6099321298d75ff31210"
+  },
+  "town-car": {
+    "sections": {
+      "ch_backward": {
+        "bytes": 404,
+        "sha256": "e35d937a41804ed2d54870b48e54903162ce5372fcc7da78ab08aa5cabe6c965"
+      },
+      "ch_forward": {
+        "bytes": 388,
+        "sha256": "b418b7129b9201c59c74112cb5a7d8b2732cbbb1cc89e8465d16891b30dd389c"
+      },
+      "copies": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "edges": {
+        "bytes": 980,
+        "sha256": "e22931bb01f8bf61b5a00eaf0622bbb0c32f4da3aeec426719bcb4fe55cf686c"
+      },
+      "geometry": {
+        "bytes": 52,
+        "sha256": "15df28119b542541f2f2200ee18be9a94aa9fec0a22dcb3ee1737bafb9332e85"
+      },
+      "grid": {
+        "bytes": 424,
+        "sha256": "c2e44194a643795a867a31d08a425112508b00d06fabcfdc77de0027f3264b22"
+      },
+      "header": {
+        "bytes": 80,
+        "sha256": "7cf70b3edb597733aa3432aca23064035e896db5a20f4849b0b9d6814da36512"
+      },
+      "names": {
+        "bytes": 120,
+        "sha256": "0708c39847f06caf2441483a4d59656e4c20e4f55d172149e98b4603965da393"
+      },
+      "nodes": {
+        "bytes": 240,
+        "sha256": "9dc689bc6d17e0cebcaecb13d7e4b65bf7e60dc5facb08d5a00d36cb0c7026af"
+      }
+    },
+    "sha256": "92c9154bbdc47fe7a7b3353488a67df3230476a70d4fea7e83d25cce146591fd"
+  },
+  "town-motorcycle": {
+    "sections": {
+      "ch_backward": {
+        "bytes": 416,
+        "sha256": "727e71e894c9d37b24e34ae3d9e0283f8466ff004eeb4ce337dd89d89809b214"
+      },
+      "ch_forward": {
+        "bytes": 384,
+        "sha256": "6f88204a0dd4e1ab6af7925bb78157a42a1f7dce523c62be4a8f73f552a7887b"
+      },
+      "copies": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "edges": {
+        "bytes": 924,
+        "sha256": "62f1568ca7b3e904eca138583bdf83c0fad1bc8bc1bce873eb6ed68728cf95c9"
+      },
+      "geometry": {
+        "bytes": 52,
+        "sha256": "15df28119b542541f2f2200ee18be9a94aa9fec0a22dcb3ee1737bafb9332e85"
+      },
+      "grid": {
+        "bytes": 420,
+        "sha256": "eb13b1f806f5e2392ca98345647ee0ba8a035d9060185133dcbee6d5db4db138"
+      },
+      "header": {
+        "bytes": 80,
+        "sha256": "0c322b91289d00f54d36807320f646095f00e6618819b1d10f4c8e31ec9de5c8"
+      },
+      "names": {
+        "bytes": 108,
+        "sha256": "0efd88877860b1e96632ccbb08e180023365934a9b5d10064597ca6edfaa3d08"
+      },
+      "nodes": {
+        "bytes": 228,
+        "sha256": "07cc8a7bcc1193c409280458af390e404af933c706fe59c0baf0083b8eff941d"
+      }
+    },
+    "sha256": "d20c1d7f90a5c55afc8c84821b4a428fac0e13b17f41daa39dd62b2e54ba3bd3"
+  }
+}
