@@ -42,8 +42,17 @@ gmap_router_init(&router, router_mem, sizeof(router_mem), 1 << 14, 1 << 14, 512)
 uint32_t scratch[256], path[4096], len, cost;
 uint32_t from = gmap_nearest_node(&map, 4.6097, -74.0817, 4, scratch, 256);
 uint32_t to = gmap_nearest_node(&map, 10.3910, -75.4794, 4, scratch, 256);
-if (gmap_route(&router, &map, from, to, path, 4096, &len, &cost) == GMAP_ROUTE_OK) {
-  // path[0..len) are edge ids: gmap_get_edge(), gmap_polyline(), gmap_edge_name()
+switch (gmap_route(&router, &map, from, to, path, 4096, &len, &cost)) {
+case GMAP_ROUTE_OK:             // path[0..len) are edge ids: gmap_get_edge(), gmap_polyline(), gmap_edge_name()
+  break;
+case GMAP_ROUTE_NO_PATH:        // the goal cannot be reached (one-ways, an island, another region)
+  break;
+case GMAP_ROUTE_FULL:           // tables, heaps or stack too small: report it; retry bigger only if memory allows
+  break;
+case GMAP_ROUTE_PATH_TOO_LONG:  // len says how many edges the route has: retry with a bigger path buffer
+  break;
+case GMAP_ROUTE_IO:             // a read failed (see "Read errors"): retry, or reopen the file
+  break;
 }
 ```
 

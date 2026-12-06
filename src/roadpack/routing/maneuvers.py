@@ -84,7 +84,7 @@ def _classify(angle):
     return "uturn", side
 
 
-def _same_road(gmap, a, b):
+def _same_exit(gmap, a, b):
     """The same exit of a junction: an edge and its copy (turn restrictions) share geometry, length and ends."""
     o = gmap.original
     return a == b or (gmap.geom[a] == gmap.geom[b] and gmap.length[a] == gmap.length[b]
@@ -129,7 +129,7 @@ def maneuvers(gmap: Gmap, path):
             if kind == "straight" and not same_road:
                 # A fork: if another exit also goes almost straight, say which side to keep.
                 # Going straight along the same road (even with side carriageways leaving) needs no instruction.
-                rivals = [turn_angle(in_b, leaving_bearing(gmap, e)) for e in options if not _same_road(gmap, e, e_out)]
+                rivals = [turn_angle(in_b, leaving_bearing(gmap, e)) for e in options if not _same_exit(gmap, e, e_out)]
                 close = [r for r in rivals if abs(r) < SLIGHT_DEG]
                 if close:
                     kind, side = "slight", "right" if angle > min(close, key=abs) else "left"
