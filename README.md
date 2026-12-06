@@ -9,7 +9,7 @@
 
 roadpack compiles an OpenStreetMap extract into a `.gmap`: a compact binary road graph with a precomputed
 **contraction hierarchy**, laid out so that a device with a few MB of RAM routes straight from a microSD card,
-without ever loading the map. All of Colombia is 256 MB, turn restrictions included, and an ESP32-S3 finds the 963 km
+without ever loading the map. All of Colombia is 256 MB (OSM data of 2026-10-27), turn restrictions included, and an ESP32-S3 finds the 963 km
 route from Bogotá to Cartagena in under 3 seconds, with a cold cache ([on the device](#on-the-device)).
 
 [Leer en español](https://github.com/NicolasDevel/roadpack/blob/main/README.es.md)
@@ -95,7 +95,8 @@ reader in `roadpack.format` and the router in `roadpack.routing` are the referen
 
 ## Results
 
-From the [benchmarks](https://github.com/NicolasDevel/roadpack/blob/main/benchmarks/README.md): motorcycle profile, 200 random routes per region, on a 16 GB laptop.
+From the [benchmarks](https://github.com/NicolasDevel/roadpack/blob/main/benchmarks/README.md): motorcycle profile, 200 random routes per region, on a 16 GB laptop. OSM extracts from 2026-05-09 to
+2026-10-20; Colombia's is from 2026-05-09, older than the one [on the device](#on-the-device), hence 263 MB and not 256.
 
 | Region | Graph nodes | `.gmap` | Build | Median route | Nodes settled (median) | A* settles | KB read per query |
 |---|---:|---:|---:|---:|---:|---:|---:|
