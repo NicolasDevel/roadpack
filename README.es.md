@@ -41,9 +41,12 @@ redonda de 466×466 que lee el mapa de una microSD.
 ```bash
 pip install roadpack
 
-# Cualquier extracto de https://download.geofabrik.de o https://extract.bbbike.org
-roadpack build colombia-latest.osm.pbf -o out/colombia.gmap                 # el extracto completo
-roadpack build colombia-latest.osm.pbf --region bogota -o out/bogota.gmap   # o --bbox minlat,minlon,maxlat,maxlon
+roadpack list colom                  # regiones de Geofabrik cuyo id o nombre contiene "colom"
+roadpack download colombia           # -> data/colombia-261205.osm.pbf (la fecha de los datos), con MD5 verificado
+
+# Este extracto, o cualquier otro (p. ej. de https://extract.bbbike.org)
+roadpack build data/colombia-261205.osm.pbf -o out/colombia.gmap                 # el extracto completo
+roadpack build data/colombia-261205.osm.pbf --region bogota -o out/bogota.gmap   # o --bbox minlat,minlon,maxlat,maxlon
 
 roadpack info  out/bogota.gmap
 roadpack route out/bogota.gmap --from 4.5981,-74.0760 --to 4.6766,-74.0482 --check --images out/preview
@@ -61,6 +64,8 @@ Route: 13.9 km, ~19 min, 155 edges, 11 maneuvers
    ...
 ```
 
+- `download` retoma una descarga interrumpida y no vuelve a bajar un extracto que no ha cambiado.
+  [Geofabrik](https://download.geofabrik.de/) es un servicio gratuito: baja solo lo que necesites.
 - `build` escribe el `.gmap` y el mismo archivo partido en pedazos para la SD (`out/bogota/0000.bin`, …).
   `--profile car` aplica las reglas de acceso y de sentido de los carros en lugar de las de las motos.
 - `route` rutea como lo haría el dispositivo e imprime las maniobras; `--check` compara con A* sobre el grafo

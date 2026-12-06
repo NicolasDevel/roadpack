@@ -1,4 +1,4 @@
-"""Command line: roadpack build | info | route."""
+"""Command line: roadpack list | download | build | info | stats | route."""
 import argparse
 import json
 import sys
@@ -49,6 +49,21 @@ def _join_coordinate_values(argv):
             out.append(argv[i])
             i += 1
     return out
+
+
+def cmd_list(args):
+    from .geofabrik import load_index, search
+
+    found = search(load_index(), args.filter or "")
+    for r in sorted(found, key=lambda r: r.id):
+        print(f"{r.id:<40} {r.name}")
+    print(f"{len(found)} Geofabrik regions" + (f" matching {args.filter!r}" if args.filter else ""), file=sys.stderr)
+
+
+def cmd_download(args):
+    from .geofabrik import download, find, load_index
+
+    download(find(load_index(), args.region), args.dir)
 
 
 def cmd_build(args):
@@ -190,6 +205,19 @@ def main(argv=None):
         description="Compact OpenStreetMap road graphs for microcontrollers: build, inspect and test .gmap files.")
     parser.add_argument("--version", action="version", version=f"roadpack {__version__}")
     sub = parser.add_subparsers(dest="command", required=True, metavar="command")
+
+    ls = sub.add_parser("list", help="regions that can be downloaded from Geofabrik",
+                        description="Regions of https://download.geofabrik.de/: id and name.")
+    ls.add_argument("filter", nargs="?", help="only regions whose id or name contains this text")
+    ls.set_defaults(func=cmd_list)
+
+    d = sub.add_parser("download", help="download a region's OSM extract from Geofabrik",
+                       description="Download the current extract of a Geofabrik region under its dated name "
+                                   "(e.g. colombia-261205.osm.pbf) and check its MD5. An interrupted download "
+                                   "continues where it stopped; an extract already there is not downloaded again.")
+    d.add_argument("region", help="Geofabrik id or name, e.g. colombia or us/california (see: roadpack list)")
+    d.add_argument("-d", "--dir", type=Path, default=Path("data"), help="where to save it (default: data)")
+    d.set_defaults(func=cmd_download)
 
     b = sub.add_parser("build", help="OSM extract -> .gmap (and SD card chunks)",
                        description="Build a .gmap from an OpenStreetMap extract (.osm.pbf), e.g. from Geofabrik.")
