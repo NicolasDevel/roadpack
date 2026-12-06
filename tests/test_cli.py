@@ -81,7 +81,7 @@ def test_southern_and_western_coordinates_parse(tmp_path):
 @pytest.mark.parametrize("argv", [
     ["build", "x.pbf", "-o", "x.gmap", "--bbox", "1,2,3"],               # bad bbox
     ["build", "x.pbf", "-o", "x.gmap", "--bbox", "5,0,4,1"],             # min > max
-    ["build", "x.pbf", "-o", "x.gmap", "--region", "bogota", "--bbox", "0,0,1,1"],
+    ["build", "x.pbf", "-o", "x.gmap", "--region", "bogota"],            # removed in 0.2.0: use --bbox
     ["route", "x.gmap", "--from", "4.6", "--to", "4.6,-74"],
 ])
 def test_bad_arguments(argv):

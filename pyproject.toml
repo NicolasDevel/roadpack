@@ -48,6 +48,7 @@ include = [
     "/reader/.gitignore",
     "/reader/examples",
     "/reader/tests",
+    "/CHANGELOG.md",
     "/FORMAT.md",
     "/README.md",
     "/README.es.md",

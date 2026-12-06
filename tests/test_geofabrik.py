@@ -341,3 +341,73 @@ def test_part_larger_than_the_extract_starts_over(server, index, tmp_path):
     (tmp_path / "colombia-261205.osm.pbf.part").write_bytes(b"x" * (len(EXTRACT) + 10))
     path = geofabrik.download(index[1], tmp_path, log=lambda _: None)
     assert path.read_bytes() == EXTRACT and _downloads(server) == [None]
+
+
+@pytest.fixture
+def town_pbf(town, tmp_path):
+    """The test town as a Geofabrik-style extract."""
+    import osmium
+    data = tmp_path / "data"
+    data.mkdir()
+    out = data / "colombia-261205.osm.pbf"
+    with osmium.SimpleWriter(str(out)) as w:
+        for o in osmium.FileProcessor(str(town.osm)):
+            w.add(o)
+    return out
+
+
+def test_local_names_do_not_collide(index, tmp_path):
+    georgia, us_georgia = index[2], index[3]
+    assert geofabrik.local_name(georgia, "georgia-261205.osm.pbf") == "georgia-261205.osm.pbf"
+    assert geofabrik.local_name(us_georgia, "georgia-261205.osm.pbf") == "us-georgia-261205.osm.pbf"
+    for name in ("georgia-261001.osm.pbf", "georgia-261205.osm.pbf", "us-georgia-261210.osm.pbf",
+                 "georgia-261206.osm.pbf.part", "georgia-extra-261211.osm.pbf"):
+        (tmp_path / name).write_bytes(b"")
+    assert geofabrik.latest_local("georgia", tmp_path).name == "georgia-261205.osm.pbf"  # newest complete one
+    glob = type(tmp_path).glob
+    for order in (sorted, lambda files: sorted(files, reverse=True)):  # whatever order the file system lists them in
+        with pytest.MonkeyPatch.context() as m:
+            m.setattr(type(tmp_path), "glob", lambda self, pattern, order=order: order(glob(self, pattern)))
+            assert geofabrik.latest_local("georgia", tmp_path).name == "georgia-261205.osm.pbf"
+    assert geofabrik.latest_local("us/georgia", tmp_path).name == "us-georgia-261210.osm.pbf"
+    assert geofabrik.latest_local("colombia", tmp_path) is None
+
+
+def test_build_a_region_already_downloaded_needs_no_network(town_pbf, tmp_path, monkeypatch, capsys):
+    def offline(*args, **kwargs):
+        raise AssertionError("no network expected")
+    monkeypatch.setattr(geofabrik, "load_index", offline)
+    monkeypatch.chdir(tmp_path)
+    main(["build", "colombia", "--no-chunks"])
+    out = capsys.readouterr().out
+    assert "Using data/colombia-261205.osm.pbf (data of 2026-12-05;" in out
+    assert "Wrote out/colombia.gmap" in out and (tmp_path / "out" / "colombia.gmap").exists()
+
+
+def test_build_a_region_by_name_and_with_a_bbox(index, town_pbf, tmp_path, monkeypatch, capsys):
+    from conftest import TOWN_BBOX
+    us = town_pbf.with_name("us-california-261205.osm.pbf")
+    town_pbf.rename(us)
+    bbox = ",".join(map(str, TOWN_BBOX))
+    main(["build", "california", "--data-dir", str(us.parent), "--bbox", bbox, "-o", str(tmp_path / "x.gmap")])
+    assert f"Using {us}" in capsys.readouterr().out and (tmp_path / "x" / "0000.bin").exists()
+
+
+def test_build_downloads_a_missing_region(index, town_pbf, tmp_path, monkeypatch):
+    got = []
+
+    def fake_download(region, dest_dir, log=print):
+        got.append((region.id, dest_dir))
+        return town_pbf
+    monkeypatch.setattr(geofabrik, "download", fake_download)
+    main(["build", "South America", "--data-dir", str(tmp_path / "elsewhere"), "-o", str(tmp_path / "sa.gmap"),
+          "--no-chunks"])
+    assert got == [("south-america", tmp_path / "elsewhere")] and (tmp_path / "sa.gmap").exists()
+
+
+def test_build_from_a_file_names_the_map_after_it(town_pbf, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    main(["build", str(town_pbf), "--no-chunks"])
+    assert (tmp_path / "out" / "colombia.gmap").exists()  # the date is not part of the map name
+    with pytest.raises(SystemExit, match="nothing.osm.pbf: no such file"):
+        main(["build", "nothing.osm.pbf"])
