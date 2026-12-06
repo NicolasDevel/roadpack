@@ -1,5 +1,6 @@
 """The C reader and router (reader/) against the Python reference, on synthetic maps: reader/tests/check.py compares
 edges, geometry, names, nearest junctions and routes (one start and two)."""
+import os
 import random
 import shutil
 import subprocess
@@ -15,8 +16,9 @@ from osm_builder import LAT0, LON0, grid_network
 
 READER = Path(__file__).resolve().parent.parent / "reader"
 
-pytestmark = pytest.mark.skipif(not (shutil.which("make") and (shutil.which("cc") or shutil.which("gcc"))),
-                                reason="needs make and a C compiler")
+# ROADPACK_REQUIRE_C=1 (set in CI): a missing compiler is a failure, not a silent skip.
+pytestmark = pytest.mark.skipif(not (shutil.which("make") and (shutil.which("cc") or shutil.which("gcc")))
+                                and os.environ.get("ROADPACK_REQUIRE_C") != "1", reason="needs make and a C compiler")
 
 
 @pytest.fixture(scope="module")

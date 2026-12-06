@@ -26,3 +26,5 @@ jobs:
           key: roadpack-${{ runner.os }}-${{ hashFiles('src/roadpack/ch/*') }}
       - run: pip install -e '.[test]'
       - run: pytest -q
+        env:
+          ROADPACK_REQUIRE_C: "1"  # the C reader tests must run, not be skipped

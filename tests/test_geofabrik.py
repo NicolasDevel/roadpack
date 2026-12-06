@@ -46,6 +46,12 @@ class Geofabrik(BaseHTTPRequestHandler):
         pass
 
     def do_GET(self):
+        try:
+            self._get()
+        except (BrokenPipeError, ConnectionResetError):  # the client hung up (e.g. after the 1-byte probe)
+            pass
+
+    def _get(self):
         s = self.server
         s.requests.append((self.path, self.headers.get("Range")))
         if self.path == "/index.json":
@@ -60,7 +66,9 @@ class Geofabrik(BaseHTTPRequestHandler):
         if self.path != DATED:
             return self._send(404, b"")
         start, end = 0, len(EXTRACT) - 1
-        if rng := self.headers.get("Range"):
+        if (rng := self.headers.get("Range")) and s.ignore_range and rng != "bytes=0-0":
+            rng = None  # a server that sends the whole file to a resume
+        if rng:
             a, b = rng.removeprefix("bytes=").split("-")
             start, end = int(a), int(b) if b else end
         body = EXTRACT[start:end + 1]
@@ -96,6 +104,7 @@ def server():
     s = ThreadingHTTPServer(("127.0.0.1", 0), Geofabrik)
     s.base = f"http://127.0.0.1:{s.server_address[1]}"
     s.requests, s.cut_after, s.stall_after, s.md5 = [], None, None, hashlib.md5(EXTRACT).hexdigest()
+    s.ignore_range = False
     threading.Thread(target=s.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
     yield s
     s.shutdown()
@@ -278,3 +287,57 @@ def test_unfinished_downloads_of_older_extracts_are_deleted(server, index, tmp_p
         "andorra-261027.osm.pbf.part", "colombia-261027.osm.pbf", "colombia-261205.osm.pbf",
         "colombia-261205.osm.pbf.md5", "colombia-extra-261027.osm.pbf.part"]
     assert lines[0] == "Deleting colombia-261027.osm.pbf.part: an unfinished download of an older extract"
+
+
+def test_damaged_file_is_downloaded_again(server, index, tmp_path):
+    path = geofabrik.download(index[1], tmp_path, log=lambda _: None)
+    path.write_bytes(b"x" * len(EXTRACT))  # same size, other bytes
+    lines = []
+    geofabrik.download(index[1], tmp_path, log=lines.append)
+    assert path.read_bytes() == EXTRACT and len(_downloads(server)) == 2
+    assert lines[0].startswith("Downloading")
+
+
+def test_resume_when_the_server_ignores_the_range(server, index, tmp_path):
+    (tmp_path / "colombia-261205.osm.pbf.part").write_bytes(EXTRACT[:300_000])
+    server.ignore_range = True
+    path = geofabrik.download(index[1], tmp_path, log=lambda _: None)
+    assert path.read_bytes() == EXTRACT  # started over: nothing appended twice
+    assert _downloads(server) == ["bytes=300000-"]
+
+
+def test_redirect_to_http_stays_on_https(monkeypatch):
+    asked = []
+
+    class Answer:
+        headers = {"Content-Range": "bytes 0-0/1000", "Last-Modified": "Sat, 05 Dec 2026 23:15:39 GMT"}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+    def fake_open(url, headers=None, follow=True):
+        asked.append(url)
+        if url.endswith("-latest.osm.pbf"):
+            raise urllib.error.HTTPError(url, 307, "Temporary Redirect",
+                                         {"Location": "http://download.geofabrik.de/sa/x-261205.osm.pbf"}, None)
+        return Answer()
+    monkeypatch.setattr(geofabrik, "_open", fake_open)
+    extract = geofabrik.resolve("https://download.geofabrik.de/sa/x-latest.osm.pbf")
+    assert asked[1] == extract.url == "https://download.geofabrik.de/sa/x-261205.osm.pbf"
+    assert extract.size == 1000 and extract.date == "2026-12-05"
+
+
+def test_not_enough_space_is_said_before_downloading(server, index, tmp_path, monkeypatch):
+    monkeypatch.setattr(geofabrik.shutil, "disk_usage", lambda _: shutil._ntuple_diskusage(1 << 40, 1 << 40, 1000))
+    with pytest.raises(OSError, match=r"colombia needs 1.0 MB and .* has 0.0 MB free"):
+        geofabrik.download(index[1], tmp_path / "data", log=lambda _: None)
+    assert list((tmp_path / "data").iterdir()) == [] and _downloads(server) == []
+
+
+def test_part_larger_than_the_extract_starts_over(server, index, tmp_path):
+    (tmp_path / "colombia-261205.osm.pbf.part").write_bytes(b"x" * (len(EXTRACT) + 10))
+    path = geofabrik.download(index[1], tmp_path, log=lambda _: None)
+    assert path.read_bytes() == EXTRACT and _downloads(server) == [None]
